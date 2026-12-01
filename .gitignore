@@ -14,26 +14,42 @@ node_modules/
 dist/
 dist-ssr/
 *.local
+*.tsbuildinfo
 
-# Environment variables
+# Environment variables (preserve safe templates)
 .env
-.env.local
-.env.development.local
-.env.test.local
-.env.production.local
+.env.*
+!.env.example
 
-# Test coverage
+# Sensitive local configurations, keys and certificates
+.secrets/
+secrets.*
+*.secrets.json
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+
+# Test coverage & reports
 coverage/
-
-# Playwright
 playwright-report/
 test-results/
 blob-report/
 
-# Editor directories and files
+# Temporary files
+tmp/
+temp/
+*.tmp
+*.bak
+*.orig
+
+# Editor and OS files
 .vscode/
 .idea/
 .DS_Store
+Thumbs.db
 *.suo
 *.ntvs*
 *.njsproj
