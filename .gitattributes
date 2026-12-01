@@ -1,0 +1,8 @@
+# Enforce consistent LF line endings in Git across OSes
+* text=auto eol=lf
+
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.ico binary
