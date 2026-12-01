@@ -3,7 +3,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { LanguageProvider } from "@/contexts/LanguageContext";
 import { useCurrencyConverter } from "@/hooks/useCurrencyConverter";
 
-const { fetchExchangeRate, getExchangeRateErrorCode, toast } = vi.hoisted(() => {
+const {
+  fetchExchangeRate,
+  getExchangeRateErrorCode,
+  isPlatformApiConfigured,
+  requestPlatformConversion,
+  toast,
+} = vi.hoisted(() => {
   return {
     toast: {
       error: vi.fn(),
@@ -11,13 +17,13 @@ const { fetchExchangeRate, getExchangeRateErrorCode, toast } = vi.hoisted(() => 
       success: vi.fn(),
     },
     fetchExchangeRate: vi.fn(),
-    getExchangeRateErrorCode: vi.fn(
-      (error: { code?: string } | unknown) => {
-        return typeof error === "object" && error !== null && "code" in error
-          ? (error as { code?: string }).code ?? null
-          : null;
-      }
-    ),
+    isPlatformApiConfigured: vi.fn(() => false),
+    requestPlatformConversion: vi.fn(),
+    getExchangeRateErrorCode: vi.fn((error: { code?: string } | unknown) => {
+      return typeof error === "object" && error !== null && "code" in error
+        ? (error as { code?: string }).code ?? null
+        : null;
+    }),
   };
 });
 
@@ -28,6 +34,8 @@ vi.mock("sonner", () => ({
 vi.mock("@/services/exchangeService", () => ({
   fetchExchangeRate,
   getExchangeRateErrorCode,
+  isPlatformApiConfigured,
+  requestPlatformConversion,
 }));
 
 function wrapper({ children }: { children: React.ReactNode }) {
@@ -38,6 +46,9 @@ describe("useCurrencyConverter", () => {
   beforeEach(() => {
     localStorage.clear();
     fetchExchangeRate.mockReset();
+    isPlatformApiConfigured.mockReset();
+    isPlatformApiConfigured.mockReturnValue(false);
+    requestPlatformConversion.mockReset();
     getExchangeRateErrorCode.mockClear();
     toast.error.mockReset();
     toast.info.mockReset();
@@ -65,6 +76,39 @@ describe("useCurrencyConverter", () => {
     expect(toast.success).toHaveBeenCalledWith("Conversão realizada com sucesso!");
   });
 
+  it("deve usar a API autoritativa da plataforma quando configurada", async () => {
+    isPlatformApiConfigured.mockReturnValue(true);
+    requestPlatformConversion.mockResolvedValue({
+      convertedAmount: 18.54,
+      rate: 0.1854,
+      quoteTimestamp: "2026-12-01T16:00:00Z",
+      provider: "ECB/Frankfurter",
+      isStale: false,
+    });
+
+    const { result } = renderHook(() => useCurrencyConverter(), { wrapper });
+
+    await act(async () => {
+      await result.current.convertCurrency();
+    });
+
+    expect(requestPlatformConversion).toHaveBeenCalledWith(
+      100,
+      "BRL",
+      "USD",
+      expect.objectContaining({ signal: expect.any(AbortSignal) })
+    );
+    expect(fetchExchangeRate).not.toHaveBeenCalled();
+    expect(result.current.result).toMatchObject({
+      amount: 100,
+      result: 18.54,
+      rate: 0.1854,
+      quoteTimestamp: "2026-12-01T16:00:00Z",
+      provider: "ECB/Frankfurter",
+      isStale: false,
+    });
+  });
+
   it("deve converter sem chamar a API quando as moedas forem iguais", async () => {
     const { result } = renderHook(() => useCurrencyConverter(), { wrapper });
 
@@ -79,6 +123,39 @@ describe("useCurrencyConverter", () => {
     expect(fetchExchangeRate).not.toHaveBeenCalled();
     expect(result.current.result?.rate).toBe(1);
     expect(result.current.history).toHaveLength(1);
+  });
+
+  it("deve limpar o resultado desatualizado ao trocar moeda ou valor", async () => {
+    fetchExchangeRate.mockResolvedValue(0.2);
+
+    const { result } = renderHook(() => useCurrencyConverter(), { wrapper });
+
+    await act(async () => {
+      await result.current.convertCurrency();
+    });
+    expect(result.current.result).not.toBeNull();
+
+    act(() => {
+      result.current.setFromCurrency("EUR");
+    });
+    expect(result.current.result).toBeNull();
+  });
+
+  it("deve validar valores zero, infinitos ou acima do limite máximo", async () => {
+    const { result } = renderHook(() => useCurrencyConverter(), { wrapper });
+
+    for (const invalidInput of ["0", "-50", "Infinity", "1e20", "   "]) {
+      act(() => {
+        result.current.setAmount(invalidInput);
+      });
+
+      await act(async () => {
+        await result.current.convertCurrency();
+      });
+    }
+
+    expect(fetchExchangeRate).not.toHaveBeenCalled();
+    expect(toast.error).toHaveBeenCalledTimes(5);
   });
 
   it("deve gerenciar favoritos, remoção e limpeza", () => {
@@ -140,23 +217,6 @@ describe("useCurrencyConverter", () => {
 
     expect(toast.error).toHaveBeenCalledWith(
       "Erro: A consulta de câmbio demorou demais para responder."
-    );
-  });
-
-  it("deve validar valor inválido antes de converter", async () => {
-    const { result } = renderHook(() => useCurrencyConverter(), { wrapper });
-
-    act(() => {
-      result.current.setAmount("0");
-    });
-
-    await act(async () => {
-      await result.current.convertCurrency();
-    });
-
-    expect(fetchExchangeRate).not.toHaveBeenCalled();
-    expect(toast.error).toHaveBeenCalledWith(
-      "Por favor, insira um valor numérico válido"
     );
   });
 

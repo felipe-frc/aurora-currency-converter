@@ -20,6 +20,12 @@ describe("formatCurrency", () => {
     );
   });
 
+  it("deve respeitar 0 casas decimais ISO 4217 para Iene Japonês (JPY)", () => {
+    expect(normalizeCurrencyText(formatCurrency(1500, "JPY", "en-US"))).toBe(
+      "¥1,500"
+    );
+  });
+
   it("deve retornar fallback quando o código da moeda for inválido", () => {
     expect(formatCurrency(100, "INVALID")).toBe("100.00 INVALID");
   });

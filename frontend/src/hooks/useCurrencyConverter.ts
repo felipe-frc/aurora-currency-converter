@@ -1,15 +1,20 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { useLanguage } from "@/contexts/useLanguage";
+import { roundMonetaryAmount } from "@/data/currencies";
 import { useLocalStorage } from "@/hooks/useLocalStorage";
 import {
   fetchExchangeRate,
   getExchangeRateErrorCode,
+  isPlatformApiConfigured,
+  requestPlatformConversion,
 } from "@/services/exchangeService";
 import type { ConversionResult, Favorite } from "@/types/currency";
 
 const MAX_HISTORY_LENGTH = 50;
 const MAX_FAVORITES_LENGTH = 20;
+export const MAX_CONVERSION_AMOUNT = 1_000_000_000_000;
+const CURRENCY_CODE_PATTERN = /^[A-Z0-9]{3}$/;
 
 const STORAGE_KEYS = {
   history: "currency_history",
@@ -20,8 +25,17 @@ const isObject = (value: unknown): value is Record<string, unknown> => {
   return typeof value === "object" && value !== null;
 };
 
+const isFinitePositiveAmount = (value: unknown): value is number => {
+  return (
+    typeof value === "number" &&
+    Number.isFinite(value) &&
+    value > 0 &&
+    value <= MAX_CONVERSION_AMOUNT
+  );
+};
+
 const validateConversionData = (data: unknown): data is ConversionResult[] => {
-  if (!Array.isArray(data)) {
+  if (!Array.isArray(data) || data.length > MAX_HISTORY_LENGTH) {
     return false;
   }
 
@@ -29,16 +43,23 @@ const validateConversionData = (data: unknown): data is ConversionResult[] => {
     (item) =>
       isObject(item) &&
       typeof item.from === "string" &&
+      CURRENCY_CODE_PATTERN.test(item.from) &&
       typeof item.to === "string" &&
-      typeof item.amount === "number" &&
+      CURRENCY_CODE_PATTERN.test(item.to) &&
+      isFinitePositiveAmount(item.amount) &&
       typeof item.result === "number" &&
+      Number.isFinite(item.result) &&
+      item.result >= 0 &&
       typeof item.rate === "number" &&
-      typeof item.timestamp === "string"
+      Number.isFinite(item.rate) &&
+      item.rate > 0 &&
+      typeof item.timestamp === "string" &&
+      !Number.isNaN(Date.parse(item.timestamp))
   );
 };
 
 const validateFavoritesData = (data: unknown): data is Favorite[] => {
-  if (!Array.isArray(data)) {
+  if (!Array.isArray(data) || data.length > MAX_FAVORITES_LENGTH) {
     return false;
   }
 
@@ -46,11 +67,13 @@ const validateFavoritesData = (data: unknown): data is Favorite[] => {
     (item) =>
       isObject(item) &&
       typeof item.from === "string" &&
-      typeof item.to === "string"
+      CURRENCY_CODE_PATTERN.test(item.from) &&
+      typeof item.to === "string" &&
+      CURRENCY_CODE_PATTERN.test(item.to)
   );
 };
 
-const createConversionResult = (
+const createDirectConversionResult = (
   amount: number,
   fromCurrency: string,
   toCurrency: string,
@@ -60,7 +83,7 @@ const createConversionResult = (
     from: fromCurrency,
     to: toCurrency,
     amount,
-    result: amount * rate,
+    result: roundMonetaryAmount(amount * rate, toCurrency),
     rate,
     timestamp: new Date().toISOString(),
   };
@@ -71,9 +94,9 @@ export function useCurrencyConverter() {
   const activeControllerRef = useRef<AbortController | null>(null);
   const requestIdRef = useRef(0);
 
-  const [amount, setAmount] = useState("100");
-  const [fromCurrency, setFromCurrency] = useState("BRL");
-  const [toCurrency, setToCurrency] = useState("USD");
+  const [amount, setAmountState] = useState("100");
+  const [fromCurrency, setFromCurrencyState] = useState("BRL");
+  const [toCurrency, setToCurrencyState] = useState("USD");
   const [result, setResult] = useState<ConversionResult | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -101,6 +124,33 @@ export function useCurrencyConverter() {
       abortActiveRequest();
     };
   }, [abortActiveRequest]);
+
+  const setAmount = useCallback(
+    (nextAmount: string) => {
+      abortActiveRequest();
+      setAmountState(nextAmount);
+      setResult(null);
+    },
+    [abortActiveRequest]
+  );
+
+  const setFromCurrency = useCallback(
+    (nextCurrency: string) => {
+      abortActiveRequest();
+      setFromCurrencyState(nextCurrency);
+      setResult(null);
+    },
+    [abortActiveRequest]
+  );
+
+  const setToCurrency = useCallback(
+    (nextCurrency: string) => {
+      abortActiveRequest();
+      setToCurrencyState(nextCurrency);
+      setResult(null);
+    },
+    [abortActiveRequest]
+  );
 
   const storeConversion = useCallback(
     (conversionData: ConversionResult) => {
@@ -141,16 +191,22 @@ export function useCurrencyConverter() {
   );
 
   const convertCurrency = useCallback(async () => {
-    const numericAmount = Number(amount);
+    const trimmedAmount = amount.trim();
+    const numericAmount = Number(trimmedAmount);
 
-    if (Number.isNaN(numericAmount) || numericAmount <= 0) {
+    if (
+      trimmedAmount.length === 0 ||
+      !Number.isFinite(numericAmount) ||
+      numericAmount <= 0 ||
+      numericAmount > MAX_CONVERSION_AMOUNT
+    ) {
       toast.error(t("invalidAmount"));
       return;
     }
 
     if (fromCurrency === toCurrency) {
       abortActiveRequest();
-      const conversionData = createConversionResult(
+      const conversionData = createDirectConversionResult(
         numericAmount,
         fromCurrency,
         toCurrency,
@@ -171,30 +227,60 @@ export function useCurrencyConverter() {
     setLoading(true);
 
     try {
-      const rate = await fetchExchangeRate(fromCurrency, toCurrency, {
-        signal: controller.signal,
-      });
+      const usePlatformApi =
+        typeof isPlatformApiConfigured === "function" &&
+        isPlatformApiConfigured();
+
+      let conversionData: ConversionResult;
+
+      if (usePlatformApi) {
+        const quote = await requestPlatformConversion(
+          numericAmount,
+          fromCurrency,
+          toCurrency,
+          { signal: controller.signal }
+        );
+
+        conversionData = {
+          from: fromCurrency,
+          to: toCurrency,
+          amount: numericAmount,
+          result: quote.convertedAmount,
+          rate: quote.rate,
+          timestamp: new Date().toISOString(),
+          quoteTimestamp: quote.quoteTimestamp,
+          provider: quote.provider,
+          isStale: quote.isStale,
+        };
+      } else {
+        const rate = await fetchExchangeRate(fromCurrency, toCurrency, {
+          signal: controller.signal,
+        });
+
+        conversionData = createDirectConversionResult(
+          numericAmount,
+          fromCurrency,
+          toCurrency,
+          rate
+        );
+      }
 
       if (requestIdRef.current !== requestId) {
         return;
       }
 
-      const conversionData = createConversionResult(
-        numericAmount,
-        fromCurrency,
-        toCurrency,
-        rate
-      );
-
       storeConversion(conversionData);
       toast.success(t("conversionSuccess"));
     } catch (error) {
-      if (getExchangeRateErrorCode(error) === "aborted") {
+      const errorCode = getExchangeRateErrorCode(error);
+      if (errorCode === "aborted") {
         return;
       }
 
       toast.error(`${t("errorPrefix")}: ${getExchangeErrorMessage(error)}`);
-      console.error("Currency conversion failed:", error);
+      console.error("Currency conversion failed:", {
+        code: errorCode ?? "unexpected_error",
+      });
     } finally {
       if (requestIdRef.current === requestId) {
         activeControllerRef.current = null;
@@ -213,8 +299,8 @@ export function useCurrencyConverter() {
 
   const swapCurrencies = useCallback(() => {
     abortActiveRequest();
-    setFromCurrency(toCurrency);
-    setToCurrency(fromCurrency);
+    setFromCurrencyState(toCurrency);
+    setToCurrencyState(fromCurrency);
     setResult(null);
   }, [abortActiveRequest, fromCurrency, toCurrency]);
 
@@ -273,8 +359,8 @@ export function useCurrencyConverter() {
   const applyFavorite = useCallback(
     (favorite: Favorite) => {
       abortActiveRequest();
-      setFromCurrency(favorite.from);
-      setToCurrency(favorite.to);
+      setFromCurrencyState(favorite.from);
+      setToCurrencyState(favorite.to);
       setResult(null);
     },
     [abortActiveRequest]

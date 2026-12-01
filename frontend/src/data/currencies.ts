@@ -4,6 +4,8 @@ import type { Currency } from "@/types/currency";
 export const CURRENCIES: Currency[] = [
   {
     code: "ARS",
+    numericCode: "032",
+    minorUnits: 2,
     names: {
       "pt-BR": "Peso Argentino",
       "en-US": "Argentine Peso",
@@ -13,6 +15,8 @@ export const CURRENCIES: Currency[] = [
   },
   {
     code: "AUD",
+    numericCode: "036",
+    minorUnits: 2,
     names: {
       "pt-BR": "Dólar Australiano",
       "en-US": "Australian Dollar",
@@ -22,6 +26,8 @@ export const CURRENCIES: Currency[] = [
   },
   {
     code: "BRL",
+    numericCode: "986",
+    minorUnits: 2,
     names: {
       "pt-BR": "Real Brasileiro",
       "en-US": "Brazilian Real",
@@ -31,6 +37,8 @@ export const CURRENCIES: Currency[] = [
   },
   {
     code: "CAD",
+    numericCode: "124",
+    minorUnits: 2,
     names: {
       "pt-BR": "Dólar Canadense",
       "en-US": "Canadian Dollar",
@@ -40,6 +48,8 @@ export const CURRENCIES: Currency[] = [
   },
   {
     code: "CHF",
+    numericCode: "756",
+    minorUnits: 2,
     names: {
       "pt-BR": "Franco Suíço",
       "en-US": "Swiss Franc",
@@ -49,6 +59,8 @@ export const CURRENCIES: Currency[] = [
   },
   {
     code: "CNY",
+    numericCode: "156",
+    minorUnits: 2,
     names: {
       "pt-BR": "Yuan Chinês",
       "en-US": "Chinese Yuan",
@@ -58,6 +70,8 @@ export const CURRENCIES: Currency[] = [
   },
   {
     code: "EUR",
+    numericCode: "978",
+    minorUnits: 2,
     names: {
       "pt-BR": "Euro",
       "en-US": "Euro",
@@ -67,6 +81,8 @@ export const CURRENCIES: Currency[] = [
   },
   {
     code: "GBP",
+    numericCode: "826",
+    minorUnits: 2,
     names: {
       "pt-BR": "Libra Esterlina",
       "en-US": "British Pound",
@@ -76,6 +92,8 @@ export const CURRENCIES: Currency[] = [
   },
   {
     code: "JPY",
+    numericCode: "392",
+    minorUnits: 0,
     names: {
       "pt-BR": "Iene Japonês",
       "en-US": "Japanese Yen",
@@ -85,6 +103,8 @@ export const CURRENCIES: Currency[] = [
   },
   {
     code: "USD",
+    numericCode: "840",
+    minorUnits: 2,
     names: {
       "pt-BR": "Dólar Americano",
       "en-US": "US Dollar",
@@ -96,6 +116,19 @@ export const CURRENCIES: Currency[] = [
 
 export const getCurrency = (code: string) => {
   return CURRENCIES.find((currency) => currency.code === code);
+};
+
+export const getCurrencyMinorUnits = (code: string): number => {
+  return getCurrency(code)?.minorUnits ?? 2;
+};
+
+export const roundMonetaryAmount = (
+  value: number,
+  currencyCode: string
+): number => {
+  const minorUnits = getCurrencyMinorUnits(currencyCode);
+  const factor = 10 ** minorUnits;
+  return Math.round((value + Number.EPSILON) * factor) / factor;
 };
 
 export const getCurrencyLabel = (

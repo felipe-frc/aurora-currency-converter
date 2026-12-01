@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import {
   THEME_STORAGE_KEY,
@@ -42,19 +42,19 @@ export function ThemeProvider({
     try {
       localStorage.setItem(THEME_STORAGE_KEY, theme);
     } catch {
-      // localStorage pode falhar em ambientes restritos.
+      // localStorage may be unavailable in restricted browsing contexts.
     }
   }, [theme]);
 
-  const setTheme = (selectedTheme: Theme) => {
+  const setTheme = useCallback((selectedTheme: Theme) => {
     setThemeState(selectedTheme);
-  };
+  }, []);
 
-  const toggleTheme = () => {
+  const toggleTheme = useCallback(() => {
     setThemeState((currentTheme) =>
       currentTheme === "dark" ? "light" : "dark"
     );
-  };
+  }, []);
 
   const value = useMemo(
     () => ({
@@ -62,7 +62,7 @@ export function ThemeProvider({
       setTheme,
       toggleTheme,
     }),
-    [theme]
+    [theme, setTheme, toggleTheme]
   );
 
   return (

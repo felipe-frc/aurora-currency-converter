@@ -3,6 +3,8 @@ import {
   ExchangeRateError,
   fetchExchangeRate,
   getExchangeRateErrorCode,
+  isPlatformApiConfigured,
+  requestPlatformConversion,
 } from "@/services/exchangeService";
 
 describe("fetchExchangeRate", () => {
@@ -33,6 +35,16 @@ describe("fetchExchangeRate", () => {
       })
     );
     expect(rate).toBe(0.2);
+  });
+
+  it("deve rejeitar códigos de moeda malformados antes da chamada HTTP", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(fetchExchangeRate("../BRL", "USD")).rejects.toMatchObject({
+      code: "currency_not_found",
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it("deve lançar erro quando a moeda base não for encontrada", async () => {
@@ -81,22 +93,24 @@ describe("fetchExchangeRate", () => {
     });
   });
 
-  it("deve lançar erro quando a taxa de câmbio for inválida", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn().mockResolvedValue({
-        ok: true,
-        json: async () => ({
-          rates: {
-            USD: 0,
-          },
-        }),
-      })
-    );
+  it("deve lançar erro quando a taxa de câmbio for zero, NaN ou infinita", async () => {
+    for (const invalidRate of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn().mockResolvedValue({
+          ok: true,
+          json: async () => ({
+            rates: {
+              USD: invalidRate,
+            },
+          }),
+        })
+      );
 
-    await expect(fetchExchangeRate("BRL", "USD")).rejects.toMatchObject({
-      code: "invalid_rate",
-    });
+      await expect(fetchExchangeRate("BRL", "USD")).rejects.toMatchObject({
+        code: "invalid_rate",
+      });
+    }
   });
 
   it("deve lançar erro quando a resposta JSON for inválida", async () => {
@@ -161,5 +175,95 @@ describe("fetchExchangeRate", () => {
 
     expect(getExchangeRateErrorCode(error)).toBe("timeout");
     expect(getExchangeRateErrorCode(new Error("generic"))).toBeNull();
+    expect(isPlatformApiConfigured("")).toBe(false);
+    expect(isPlatformApiConfigured("https://api.aurora-fx.example")).toBe(true);
+  });
+});
+
+describe("requestPlatformConversion", () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it("deve consultar POST /api/v1/convert preservando decimais em string e proveniência", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        from: "BRL",
+        to: "USD",
+        amount: "100",
+        convertedAmount: "18.54",
+        rate: "0.185400",
+        quoteTimestamp: "2026-12-01T16:00:00Z",
+        provider: "ECB/Frankfurter",
+        isStale: false,
+      }),
+    });
+
+    vi.stubGlobal("fetch", fetchMock);
+
+    const quote = await requestPlatformConversion(100, "BRL", "USD", {
+      platformApiUrl: "http://localhost:8080",
+    });
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      "http://localhost:8080/api/v1/convert",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({ from: "BRL", to: "USD", amount: "100" }),
+      })
+    );
+    expect(quote).toEqual({
+      convertedAmount: 18.54,
+      rate: 0.1854,
+      quoteTimestamp: "2026-12-01T16:00:00Z",
+      provider: "ECB/Frankfurter",
+      isStale: false,
+    });
+  });
+
+  it("deve rejeitar protocolos inseguros para URL da API", async () => {
+    await expect(
+      requestPlatformConversion(100, "BRL", "USD", {
+        platformApiUrl: "http://untrusted-remote.example.com",
+      })
+    ).rejects.toMatchObject({
+      code: "invalid_response",
+    });
+  });
+
+  it("deve mapear erros HTTP 422 e 429 da API da plataforma", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: false,
+        status: 422,
+      })
+    );
+
+    await expect(
+      requestPlatformConversion(100, "BRL", "USD", {
+        platformApiUrl: "https://api.aurora-fx.example",
+      })
+    ).rejects.toMatchObject({
+      code: "unsupported_currency",
+    });
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: false,
+        status: 429,
+      })
+    );
+
+    await expect(
+      requestPlatformConversion(100, "BRL", "USD", {
+        platformApiUrl: "https://api.aurora-fx.example",
+      })
+    ).rejects.toMatchObject({
+      code: "rate_limit",
+    });
   });
 });

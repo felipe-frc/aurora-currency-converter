@@ -25,7 +25,7 @@ export default class ErrorBoundary extends React.Component<Props, State> {
   }
 
   componentDidCatch(error: Error, errorInfo: React.ErrorInfo) {
-    console.error("Error captured by ErrorBoundary:", error, errorInfo);
+    console.error("Error captured by ErrorBoundary:", error.message, errorInfo.componentStack);
   }
 
   render() {
@@ -34,12 +34,14 @@ export default class ErrorBoundary extends React.Component<Props, State> {
       const copy = translations[language];
 
       return (
-        <div className="flex min-h-screen items-center justify-center bg-slate-950 px-6 text-white">
+        <div className="flex min-h-screen items-center justify-center bg-slate-50 px-6 text-slate-900 dark:bg-slate-950 dark:text-white">
           <div className="text-center">
             <h1 className="mb-2 text-2xl font-bold">
               {copy.unexpectedErrorTitle}
             </h1>
-            <p className="text-slate-300">{copy.unexpectedErrorDescription}</p>
+            <p className="text-slate-600 dark:text-slate-300">
+              {copy.unexpectedErrorDescription}
+            </p>
           </div>
         </div>
       );

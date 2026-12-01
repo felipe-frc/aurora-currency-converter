@@ -1,3 +1,4 @@
+import { getCurrencyMinorUnits } from "@/data/currencies";
 import type { Language } from "@/i18n/translations";
 
 const LOCALE_BY_LANGUAGE: Record<Language, string> = {
@@ -11,16 +12,17 @@ export const formatCurrency = (
   language: Language = "pt-BR"
 ) => {
   const locale = LOCALE_BY_LANGUAGE[language];
+  const minorUnits = getCurrencyMinorUnits(currencyCode);
 
   try {
     return new Intl.NumberFormat(locale, {
       style: "currency",
       currency: currencyCode,
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2,
+      minimumFractionDigits: minorUnits,
+      maximumFractionDigits: minorUnits,
     }).format(value);
   } catch {
-    return `${value.toFixed(2)} ${currencyCode}`;
+    return `${value.toFixed(minorUnits)} ${currencyCode}`;
   }
 };
 
