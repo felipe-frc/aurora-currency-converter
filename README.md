@@ -338,8 +338,8 @@ Painel de histórico com o registro das conversões realizadas, incluindo par de
 
 ### Pré-requisitos
 
-- Node.js 20 ou superior;
-- npm;
+- Node.js 24 LTS (versão de referência definida em `.nvmrc`);
+- npm 11 ou superior;
 - Git instalado.
 
 ---
@@ -591,6 +591,8 @@ O workflow publica:
 
 - O relatório de cobertura como artifact;
 - O relatório HTML do Playwright como artifact, inclusive quando os testes E2E falham.
+
+Além da validação de front-end, o repositório inclui o workflow de segurança (`security.yml`) com **Gitleaks**, auditoria de dependências (`npm audit --audit-level=high`) e **CodeQL**, além de atualizações automatizadas via **Dependabot** e políticas de governança em `CONTRIBUTING.md` e `SECURITY.md`.
 
 Isso permite analisar evidências de falha diretamente pelo GitHub Actions sem versionar os diretórios gerados localmente.
 
