@@ -8,14 +8,14 @@ export default defineConfig({
 
   resolve: {
     alias: {
-      "@": path.resolve(__dirname, "./src"),
+      "@": path.resolve(import.meta.dirname, "./src"),
     },
   },
 
   test: {
     environment: "jsdom",
     setupFiles: "./src/test/setup.ts",
-    css: true,
+    css: false,
     globals: true,
 
     exclude: [
@@ -27,6 +27,15 @@ export default defineConfig({
     ],
 
     coverage: {
+      provider: "v8",
+      include: ["src/**/*.{ts,tsx}"],
+      exclude: [
+        "src/**/*.test.{ts,tsx}",
+        "src/test/**",
+        "src/types/**",
+        "src/vite-env.d.ts",
+        "src/main.tsx",
+      ],
       thresholds: {
         lines: 80,
         functions: 75,

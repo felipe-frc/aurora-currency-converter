@@ -159,4 +159,76 @@ describe("useCurrencyConverter", () => {
       "Por favor, insira um valor numérico válido"
     );
   });
+
+  it("deve impedir adicionar favoritos além do limite máximo", () => {
+    const prefilledFavorites = Array.from({ length: 20 }, (_, index) => ({
+      from: `C${String(index).padStart(2, "0")}`,
+      to: "USD",
+    }));
+    localStorage.setItem(
+      "currency_favorites",
+      JSON.stringify(prefilledFavorites)
+    );
+
+    const { result } = renderHook(() => useCurrencyConverter(), { wrapper });
+
+    act(() => {
+      result.current.addToFavorites();
+    });
+
+    expect(result.current.favorites).toHaveLength(20);
+    expect(toast.error).toHaveBeenCalledWith(
+      "Máximo de favoritos atingido: 20"
+    );
+  });
+
+  it("deve aplicar favorito selecionando as moedas e limpando o resultado anterior", async () => {
+    fetchExchangeRate.mockResolvedValue(0.2);
+
+    const { result } = renderHook(() => useCurrencyConverter(), { wrapper });
+
+    await act(async () => {
+      await result.current.convertCurrency();
+    });
+
+    expect(result.current.result).not.toBeNull();
+
+    act(() => {
+      result.current.applyFavorite({ from: "EUR", to: "JPY" });
+    });
+
+    expect(result.current.fromCurrency).toBe("EUR");
+    expect(result.current.toCurrency).toBe("JPY");
+    expect(result.current.result).toBeNull();
+  });
+
+  it("deve inverter as moedas e limpar o resultado anterior", async () => {
+    fetchExchangeRate.mockResolvedValue(0.2);
+
+    const { result } = renderHook(() => useCurrencyConverter(), { wrapper });
+
+    await act(async () => {
+      await result.current.convertCurrency();
+    });
+
+    act(() => {
+      result.current.swapCurrencies();
+    });
+
+    expect(result.current.fromCurrency).toBe("USD");
+    expect(result.current.toCurrency).toBe("BRL");
+    expect(result.current.result).toBeNull();
+  });
+
+  it("não deve exibir erro quando a requisição for abortada", async () => {
+    fetchExchangeRate.mockRejectedValue({ code: "aborted" });
+
+    const { result } = renderHook(() => useCurrencyConverter(), { wrapper });
+
+    await act(async () => {
+      await result.current.convertCurrency();
+    });
+
+    expect(toast.error).not.toHaveBeenCalled();
+  });
 });
