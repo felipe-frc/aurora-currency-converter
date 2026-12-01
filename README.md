@@ -184,110 +184,38 @@ Este projeto foi desenvolvido com o objetivo de praticar e demonstrar conhecimen
 aurora-currency-converter/
 │
 ├── .github/
-│   └── workflows/
-│       └── frontend-ci.yml              # Pipeline de validação do front-end e E2E
+│   ├── workflows/
+│   │   ├── frontend-ci.yml              # Pipeline de validação do front-end e E2E
+│   │   └── security.yml                 # Gitleaks, npm audit e CodeQL
+│   └── dependabot.yml
 │
 ├── docs/
+│   ├── adr/                             # Architecture Decision Records (ADRs)
+│   ├── architecture/                    # Arquitetura C4, contratos /api/v1 e provedores
 │   └── images/                          # Imagens utilizadas na documentação
-│       ├── conversion.png
-│       ├── dark-theme.png
-│       ├── history.png
-│       ├── home.png
-│       └── light-theme.png
 │
-├── e2e/
-│   └── aurora.spec.ts                   # Fluxos E2E executados com Playwright
+├── frontend/
+│   ├── e2e/                             # Fluxos E2E executados com Playwright
+│   ├── src/                             # Componentes, contextos, hooks, services e testes
+│   ├── .env.example                     # Exemplo de configuração de APIs do front-end
+│   ├── eslint.config.js
+│   ├── index.html
+│   ├── package.json
+│   ├── package-lock.json
+│   ├── playwright.config.ts
+│   ├── tsconfig.app.json
+│   ├── tsconfig.json
+│   ├── tsconfig.node.json
+│   └── vite.config.ts
 │
-├── public/                               # Arquivos públicos
-│
-├── src/
-│   ├── components/
-│   │   ├── currency/                    # Componentes do domínio de conversão
-│   │   │   ├── CurrencyResult.tsx
-│   │   │   ├── CurrencySelect.tsx
-│   │   │   ├── FavoritesList.tsx
-│   │   │   ├── FlagImage.tsx
-│   │   │   └── HistoryList.tsx
-│   │   │
-│   │   ├── language/                    # Controle de idioma
-│   │   │   ├── LanguageToggle.tsx
-│   │   │   └── LanguageToggle.test.tsx
-│   │   │
-│   │   ├── theme/                       # Controle de tema
-│   │   │   ├── ThemeToggle.tsx
-│   │   │   └── ThemeToggle.test.tsx
-│   │   │
-│   │   ├── ui/                          # Componentes base de interface
-│   │   │   ├── button.tsx
-│   │   │   ├── card.tsx
-│   │   │   ├── input.tsx
-│   │   │   ├── select.tsx
-│   │   │   └── sonner.tsx
-│   │   │
-│   │   └── ErrorBoundary.tsx            # Tratamento de erro em componentes React
-│   │
-│   ├── contexts/                        # Estado compartilhado da aplicação
-│   │   ├── LanguageContext.tsx
-│   │   ├── ThemeContext.tsx
-│   │   ├── ThemeContext.test.tsx
-│   │   ├── language.ts
-│   │   ├── theme.ts
-│   │   ├── useLanguage.ts
-│   │   ├── useLanguage.test.tsx
-│   │   ├── useTheme.ts
-│   │   └── useTheme.test.tsx
-│   │
-│   ├── data/
-│   │   └── currencies.ts                # Lista de moedas e helpers
-│   │
-│   ├── hooks/
-│   │   ├── useCurrencyConverter.ts      # Orquestra regras e estado do conversor
-│   │   ├── useCurrencyConverter.test.tsx
-│   │   ├── useLocalStorage.ts           # Persistência reutilizável
-│   │   └── useLocalStorage.test.tsx
-│   │
-│   ├── i18n/
-│   │   └── translations.ts              # Textos pt-BR/en-US e tipos de tradução
-│   │
-│   ├── lib/
-│   │   └── utils.ts                     # Utilitário para composição de classes
-│   │
-│   ├── pages/
-│   │   ├── Home.tsx                     # Página principal
-│   │   └── NotFound.tsx                 # Página 404
-│   │
-│   ├── services/
-│   │   ├── exchangeService.ts           # Integração resiliente com API de câmbio
-│   │   └── exchangeService.test.ts
-│   │
-│   ├── test/
-│   │   ├── Home.test.tsx                # Testes da experiência principal
-│   │   └── setup.ts                     # Setup global dos testes
-│   │
-│   ├── types/
-│   │   └── currency.ts                  # Tipos do domínio
-│   │
-│   ├── utils/
-│   │   ├── formatCurrency.ts            # Helpers de formatação monetária
-│   │   └── formatCurrency.test.ts
-│   │
-│   ├── App.tsx                          # Rotas e providers globais
-│   ├── index.css                        # Estilos globais, variáveis e temas
-│   ├── main.tsx                         # Entry point
-│   └── vite-env.d.ts                    # Tipagens do Vite
-│
-├── .env.example                         # Exemplo de configuração da API
+├── .editorconfig
+├── .gitattributes
 ├── .gitignore
-├── eslint.config.js
-├── index.html
+├── .nvmrc
+├── CONTRIBUTING.md
 ├── LICENSE
-├── package.json
-├── package-lock.json
-├── playwright.config.ts                 # Configuração dos testes E2E
-├── tsconfig.app.json
-├── tsconfig.json
-├── tsconfig.node.json
-└── vite.config.ts
+├── SECURITY.md
+└── vercel.json                          # Configuração versionada de deploy monorepo e headers HTTP
 ```
 
 ---
@@ -352,10 +280,10 @@ git clone https://github.com/felipe-frc/aurora-currency-converter.git
 
 ---
 
-### 2. Acesse a pasta do projeto
+### 2. Acesse a pasta do front-end
 
 ```bash
-cd aurora-currency-converter
+cd aurora-currency-converter/frontend
 ```
 
 ---
@@ -392,13 +320,14 @@ No Linux/macOS:
 cp .env.example .env
 ```
 
-O arquivo `.env` deve conter:
+O arquivo `frontend/.env` deve seguir `frontend/.env.example`:
 
 ```env
+VITE_PLATFORM_API_URL=
 VITE_EXCHANGE_API_URL=https://api.exchangerate-api.com/v4/latest
 ```
 
-> A API utilizada nesta versão não exige chave de autenticação. A variável acima permite configurar a URL base da API de câmbio usada pela aplicação.
+> Quando `VITE_PLATFORM_API_URL` está definida, o conversor consome o endpoint autoritativo `/api/v1/convert` da plataforma Aurora FX sem fallback silencioso. Enquanto vazia no modo transicional, utiliza a URL pública configurada em `VITE_EXCHANGE_API_URL`.
 
 ---
 
