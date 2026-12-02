@@ -7,21 +7,33 @@ yarn-error.log*
 pnpm-debug.log*
 lerna-debug.log*
 
-# Dependencies
+# Node / Frontend dependencies & build outputs
 node_modules/
-
-# Build output
+frontend/node_modules/
 dist/
 dist-ssr/
+frontend/dist/
+frontend/dist-ssr/
 *.local
 *.tsbuildinfo
+
+# .NET build & local tooling outputs
+[Bb]in/
+[Oo]bj/
+*.user
+*.userosscache
+*.sln.docstates
+appsettings.Development.local.json
+appsettings.*.local.json
 
 # Environment variables (preserve safe templates)
 .env
 .env.*
 !.env.example
+!.env.compose.example
+!frontend/.env.example
 
-# Sensitive local configurations, keys and certificates
+# Sensitive local configurations, private keys and keystores
 .secrets/
 secrets.*
 *.secrets.json
@@ -32,11 +44,16 @@ secrets.*
 *.jks
 *.keystore
 
-# Test coverage & reports
+# Test coverage & E2E reports
 coverage/
+frontend/coverage/
 playwright-report/
+frontend/playwright-report/
 test-results/
+frontend/test-results/
 blob-report/
+frontend/blob-report/
+TestResults/
 
 # Temporary files
 tmp/
@@ -47,11 +64,11 @@ temp/
 
 # Editor and OS files
 .vscode/
+.vs/
 .idea/
 .DS_Store
 Thumbs.db
 *.suo
 *.ntvs*
 *.njsproj
-*.sln
 *.sw?

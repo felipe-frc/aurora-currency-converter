@@ -1,0 +1,133 @@
+using System.Diagnostics;
+using Aurora.Application.Abstractions;
+using Aurora.Domain.ValueObjects;
+using Microsoft.Extensions.Logging;
+
+namespace Aurora.Application.DataIngestion;
+
+public sealed class FinancialIngestionCoordinator
+{
+    private static readonly CurrencyCode[] AnchorBases = [new("EUR"), new("USD"), new("BRL")];
+
+    private readonly IFinancialDataStore _store;
+    private readonly IReadOnlyList<IExchangeRateProvider> _fxProviders;
+    private readonly IReadOnlyList<IEconomicIndicatorProvider> _economicProviders;
+    private readonly IFinancialTelemetry _telemetry;
+    private readonly ILogger<FinancialIngestionCoordinator> _logger;
+
+    public FinancialIngestionCoordinator(
+        IFinancialDataStore store,
+        IEnumerable<IExchangeRateProvider> fxProviders,
+        IEnumerable<IEconomicIndicatorProvider> economicProviders,
+        IFinancialTelemetry telemetry,
+        ILogger<FinancialIngestionCoordinator> logger)
+    {
+        _store = store;
+        _fxProviders = fxProviders.OrderBy(p => p.Priority).ToArray();
+        _economicProviders = economicProviders.ToArray();
+        _telemetry = telemetry;
+        _logger = logger;
+    }
+
+    public async Task<int> RunCycleAsync(CancellationToken cancellationToken)
+    {
+        var totalUpserted = 0;
+
+        foreach (var provider in _fxProviders)
+        {
+            var jobKey = $"fx-latest:{provider.ProviderSlug}";
+            var sw = Stopwatch.StartNew();
+            try
+            {
+                var executed = await _store.TryExecuteWithIngestionLeaseAsync(
+                    jobKey,
+                    provider.ProviderSlug,
+                    async ct =>
+                    {
+                        var upserted = 0;
+                        foreach (var baseCurrency in AnchorBases)
+                        {
+                            var targets = Iso4217Catalog.Featured
+                                .Select(c => c.Code)
+                                .Where(c => c != baseCurrency && provider.SupportsPair(new CurrencyPair(baseCurrency, c)))
+                                .ToArray();
+
+                            if (targets.Length == 0)
+                            {
+                                continue;
+                            }
+
+                            var rates = await provider.FetchLatestRatesAsync(baseCurrency, targets, ct);
+                            if (rates.Count > 0)
+                            {
+                                upserted += await _store.UpsertExchangeRatesAsync(rates, ct);
+                            }
+                        }
+
+                        totalUpserted += upserted;
+                        return upserted;
+                    },
+                    cancellationToken);
+
+                sw.Stop();
+                _telemetry.RecordIngestionRun(jobKey, executed ? "succeeded" : "skipped_locked", totalUpserted, sw.Elapsed.TotalMilliseconds);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception)
+            {
+                sw.Stop();
+                _telemetry.RecordIngestionRun(jobKey, "failed", 0, sw.Elapsed.TotalMilliseconds);
+                _logger.LogWarning("FX ingestion job {JobKey} encountered a transient provider error.", jobKey);
+            }
+        }
+
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var from = today.AddDays(-90);
+
+        foreach (var econProvider in _economicProviders)
+        {
+            var jobKey = $"econ-latest:{econProvider.ProviderSlug}";
+            var sw = Stopwatch.StartNew();
+            try
+            {
+                var executed = await _store.TryExecuteWithIngestionLeaseAsync(
+                    jobKey,
+                    econProvider.ProviderSlug,
+                    async ct =>
+                    {
+                        var upserted = 0;
+                        foreach (var series in econProvider.SupportedSeries)
+                        {
+                            var points = await econProvider.FetchObservationsAsync(series.IndicatorCode, from, today, ct);
+                            if (points.Count > 0)
+                            {
+                                upserted += await _store.UpsertEconomicObservationsAsync(points, ct);
+                            }
+                        }
+
+                        totalUpserted += upserted;
+                        return upserted;
+                    },
+                    cancellationToken);
+
+                sw.Stop();
+                _telemetry.RecordIngestionRun(jobKey, executed ? "succeeded" : "skipped_locked", totalUpserted, sw.Elapsed.TotalMilliseconds);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception)
+            {
+                sw.Stop();
+                _telemetry.RecordIngestionRun(jobKey, "failed", 0, sw.Elapsed.TotalMilliseconds);
+                _logger.LogWarning("Economic ingestion job {JobKey} encountered a transient provider error.", jobKey);
+            }
+        }
+
+        return totalUpserted;
+    }
+}

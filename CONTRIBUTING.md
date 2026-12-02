@@ -23,9 +23,10 @@ Use **Conventional Commits** in **English** with atomic, well-scoped commits:
 
 ## Mandatory Local Validations
 
-Use **Node.js 24 LTS** (defined in `.nvmrc`) and run:
+Use **Node.js 24 LTS** (defined in `.nvmrc`) and run inside `frontend/`:
 
 ```bash
+cd frontend
 npm ci
 npm run lint
 npm run type-check

@@ -1,0 +1,98 @@
+name: aurora-fx
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${AURORA_DB_NAME:-aurora_fx}
+      POSTGRES_USER: ${AURORA_DB_USER:-aurora}
+      POSTGRES_PASSWORD: ${AURORA_DB_PASSWORD:?Set AURORA_DB_PASSWORD before starting compose}
+    volumes:
+      - aurora_postgres_data:/var/lib/postgresql/data
+    networks:
+      - aurora_internal
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${AURORA_DB_USER:-aurora} -d ${AURORA_DB_NAME:-aurora_fx}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7.4-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    networks:
+      - aurora_internal
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  migrator:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    command: ["--migrate-only"]
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ConnectionStrings__AuroraDb: "Host=postgres;Port=5432;Database=${AURORA_DB_NAME:-aurora_fx};Username=${AURORA_DB_USER:-aurora};Password=${AURORA_DB_PASSWORD:?Set AURORA_DB_PASSWORD}"
+      Ingestion__Enabled: "false"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - aurora_internal
+    restart: "no"
+
+  api:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      ASPNETCORE_ENVIRONMENT: ${AURORA_API_ENV:-Development}
+      ConnectionStrings__AuroraDb: "Host=postgres;Port=5432;Database=${AURORA_DB_NAME:-aurora_fx};Username=${AURORA_DB_USER:-aurora};Password=${AURORA_DB_PASSWORD:?Set AURORA_DB_PASSWORD}"
+      ConnectionStrings__Redis: "redis:6379,abortConnect=false"
+      Ingestion__Enabled: "${AURORA_INGESTION_ENABLED:-true}"
+      Cors__AllowedOrigins__0: "http://localhost:3000"
+      Cors__AllowedOrigins__1: "http://127.0.0.1:3000"
+      Cors__AllowedOrigins__2: "http://localhost:5173"
+    depends_on:
+      migrator:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    networks:
+      - aurora_internal
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/8080 && printf \"GET /health/live HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n\" >&3 && grep -q \"200 OK\" <&3'"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        VITE_PLATFORM_API_URL: "http://localhost:8080"
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:3000:8080"
+    depends_on:
+      api:
+        condition: service_healthy
+    networks:
+      - aurora_internal
+
+networks:
+  aurora_internal:
+    driver: bridge
+
+volumes:
+  aurora_postgres_data:
