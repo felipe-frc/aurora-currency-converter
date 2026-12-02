@@ -78,6 +78,70 @@ public sealed class IngestionRunEntity
     public string? ErrorCode { get; set; }
 }
 
+public sealed class CommodityObservationEntity
+{
+    public long Id { get; set; }
+    public string CommodityCode { get; set; } = string.Empty;
+    public string CanonicalId { get; set; } = string.Empty;
+    public string NamePtBr { get; set; } = string.Empty;
+    public string NameEnUs { get; set; } = string.Empty;
+    public string Category { get; set; } = string.Empty;
+    public string Unit { get; set; } = string.Empty;
+    public string Currency { get; set; } = string.Empty;
+    public string PriceType { get; set; } = string.Empty;
+    public string Frequency { get; set; } = string.Empty;
+    public decimal Value { get; set; }
+    public DateOnly ReferenceDate { get; set; }
+    public DateTimeOffset IngestedAtUtc { get; set; }
+    public string Provider { get; set; } = string.Empty;
+    public string Attribution { get; set; } = string.Empty;
+}
+
+public sealed class EconomicCalendarEventEntity
+{
+    public long Id { get; set; }
+    public string ExternalEventId { get; set; } = string.Empty;
+    public string Title { get; set; } = string.Empty;
+    public string CountryCode { get; set; } = string.Empty;
+    public string Category { get; set; } = string.Empty;
+    public DateTimeOffset ScheduledAtUtc { get; set; }
+    public string TimeZoneId { get; set; } = string.Empty;
+    public string? ActualValue { get; set; }
+    public string? PreviousValue { get; set; }
+    public string? ForecastValue { get; set; }
+    public string? Unit { get; set; }
+    public string SourceName { get; set; } = string.Empty;
+    public string? SourceUrl { get; set; }
+    public DateTimeOffset IngestedAtUtc { get; set; }
+}
+
+public sealed class MarketAssetSnapshotEntity
+{
+    public long Id { get; set; }
+    public string CanonicalId { get; set; } = string.Empty;
+    public string AssetClass { get; set; } = string.Empty;
+    public string Market { get; set; } = string.Empty;
+    public string Symbol { get; set; } = string.Empty;
+    public string Name { get; set; } = string.Empty;
+    public string Category { get; set; } = string.Empty;
+    public string TradingCurrency { get; set; } = string.Empty;
+    public decimal Price { get; set; }
+    public decimal? Change { get; set; }
+    public decimal? ChangePercent { get; set; }
+    public decimal? Volume { get; set; }
+    public decimal? MarketCap { get; set; }
+    public decimal? Open { get; set; }
+    public decimal? High { get; set; }
+    public decimal? Low { get; set; }
+    public decimal? Close { get; set; }
+    public DateTimeOffset QuoteTimestamp { get; set; }
+    public DateTimeOffset IngestedAtUtc { get; set; }
+    public string Granularity { get; set; } = string.Empty;
+    public string ValidityState { get; set; } = string.Empty;
+    public string Provider { get; set; } = string.Empty;
+    public string Attribution { get; set; } = string.Empty;
+}
+
 public sealed class AuroraDbContext : DbContext
 {
     public AuroraDbContext(DbContextOptions<AuroraDbContext> options)
@@ -91,6 +155,9 @@ public sealed class AuroraDbContext : DbContext
     public DbSet<ExchangeRateEntity> ExchangeRates => Set<ExchangeRateEntity>();
     public DbSet<EconomicIndicatorEntity> EconomicIndicators => Set<EconomicIndicatorEntity>();
     public DbSet<IngestionRunEntity> IngestionRuns => Set<IngestionRunEntity>();
+    public DbSet<CommodityObservationEntity> CommodityObservations => Set<CommodityObservationEntity>();
+    public DbSet<EconomicCalendarEventEntity> EconomicCalendarEvents => Set<EconomicCalendarEventEntity>();
+    public DbSet<MarketAssetSnapshotEntity> MarketAssetSnapshots => Set<MarketAssetSnapshotEntity>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -161,6 +228,36 @@ public sealed class AuroraDbContext : DbContext
                     DisplayName = "BCB/SGS",
                     LicenseType = "ODbL 1.0",
                     AttributionText = "Fonte: Banco Central do Brasil — SGS (Dados Abertos)",
+                    AllowsPublicDisplay = true,
+                    AllowsRedistribution = true,
+                },
+                new ProviderEntity
+                {
+                    Id = Guid.Parse("11111111-1111-1111-1111-111111111104"),
+                    Slug = "world-bank",
+                    DisplayName = "World Bank Open Data",
+                    LicenseType = "CC BY 4.0",
+                    AttributionText = "Source: World Bank Open Data (CC BY 4.0)",
+                    AllowsPublicDisplay = true,
+                    AllowsRedistribution = true,
+                },
+                new ProviderEntity
+                {
+                    Id = Guid.Parse("11111111-1111-1111-1111-111111111105"),
+                    Slug = "bcb-icbr",
+                    DisplayName = "BCB/SGS IC-Br",
+                    LicenseType = "ODbL 1.0",
+                    AttributionText = "Fonte: Banco Central do Brasil — Índice de Commodities Brasil (IC-Br)",
+                    AllowsPublicDisplay = true,
+                    AllowsRedistribution = true,
+                },
+                new ProviderEntity
+                {
+                    Id = Guid.Parse("11111111-1111-1111-1111-111111111106"),
+                    Slug = "ibge-calendar",
+                    DisplayName = "IBGE Serviço de Dados",
+                    LicenseType = "Dados Abertos Governo Federal",
+                    AttributionText = "Fonte: IBGE — Serviço de Dados (Calendário Oficial)",
                     AllowsPublicDisplay = true,
                     AllowsRedistribution = true,
                 });
@@ -259,6 +356,99 @@ public sealed class AuroraDbContext : DbContext
             b.Property(x => x.ErrorCode).HasColumnName("error_code").HasMaxLength(64);
             b.HasIndex(x => new { x.JobKey, x.StartedAtUtc })
                 .IsDescending(false, true);
+        });
+
+        modelBuilder.Entity<CommodityObservationEntity>(b =>
+        {
+            b.ToTable("commodity_observations");
+            b.HasKey(x => x.Id);
+            b.Property(x => x.Id).HasColumnName("id").UseIdentityByDefaultColumn();
+            b.Property(x => x.CommodityCode).HasColumnName("commodity_code").HasMaxLength(40).IsRequired();
+            b.Property(x => x.CanonicalId).HasColumnName("canonical_id").HasMaxLength(64).IsRequired();
+            b.Property(x => x.NamePtBr).HasColumnName("name_pt_br").HasMaxLength(160).IsRequired();
+            b.Property(x => x.NameEnUs).HasColumnName("name_en_us").HasMaxLength(160).IsRequired();
+            b.Property(x => x.Category).HasColumnName("category").HasMaxLength(32).IsRequired();
+            b.Property(x => x.Unit).HasColumnName("unit").HasMaxLength(64).IsRequired();
+            b.Property(x => x.Currency).HasColumnName("currency").HasMaxLength(8).IsRequired();
+            b.Property(x => x.PriceType).HasColumnName("price_type").HasMaxLength(32).IsRequired();
+            b.Property(x => x.Frequency).HasColumnName("frequency").HasMaxLength(16).IsRequired();
+            b.Property(x => x.Value).HasColumnName("value").HasPrecision(24, 8).IsRequired();
+            b.Property(x => x.ReferenceDate).HasColumnName("reference_date").IsRequired();
+            b.Property(x => x.IngestedAtUtc).HasColumnName("ingested_at_utc").IsRequired();
+            b.Property(x => x.Provider).HasColumnName("provider").HasMaxLength(64).IsRequired();
+            b.Property(x => x.Attribution).HasColumnName("attribution").HasMaxLength(250).IsRequired();
+
+            b.HasIndex(x => new { x.CommodityCode, x.ReferenceDate, x.Provider })
+                .HasDatabaseName("ux_commodity_observations_natural")
+                .IsUnique();
+
+            b.HasIndex(x => new { x.CommodityCode, x.ReferenceDate })
+                .IsDescending(false, true)
+                .HasDatabaseName("ix_commodity_observations_code_date_desc");
+        });
+
+        modelBuilder.Entity<EconomicCalendarEventEntity>(b =>
+        {
+            b.ToTable("economic_calendar_events");
+            b.HasKey(x => x.Id);
+            b.Property(x => x.Id).HasColumnName("id").UseIdentityByDefaultColumn();
+            b.Property(x => x.ExternalEventId).HasColumnName("external_event_id").HasMaxLength(80).IsRequired();
+            b.Property(x => x.Title).HasColumnName("title").HasMaxLength(280).IsRequired();
+            b.Property(x => x.CountryCode).HasColumnName("country_code").HasMaxLength(4).IsRequired();
+            b.Property(x => x.Category).HasColumnName("category").HasMaxLength(48).IsRequired();
+            b.Property(x => x.ScheduledAtUtc).HasColumnName("scheduled_at_utc").IsRequired();
+            b.Property(x => x.TimeZoneId).HasColumnName("time_zone_id").HasMaxLength(64).IsRequired();
+            b.Property(x => x.ActualValue).HasColumnName("actual_value").HasMaxLength(40);
+            b.Property(x => x.PreviousValue).HasColumnName("previous_value").HasMaxLength(40);
+            b.Property(x => x.ForecastValue).HasColumnName("forecast_value").HasMaxLength(40);
+            b.Property(x => x.Unit).HasColumnName("unit").HasMaxLength(32);
+            b.Property(x => x.SourceName).HasColumnName("source_name").HasMaxLength(80).IsRequired();
+            b.Property(x => x.SourceUrl).HasColumnName("source_url").HasMaxLength(280);
+            b.Property(x => x.IngestedAtUtc).HasColumnName("ingested_at_utc").IsRequired();
+
+            b.HasIndex(x => x.ExternalEventId)
+                .HasDatabaseName("ux_economic_calendar_external_id")
+                .IsUnique();
+
+            b.HasIndex(x => new { x.ScheduledAtUtc, x.CountryCode })
+                .HasDatabaseName("ix_economic_calendar_scheduled_country");
+        });
+
+        modelBuilder.Entity<MarketAssetSnapshotEntity>(b =>
+        {
+            b.ToTable("market_asset_snapshots");
+            b.HasKey(x => x.Id);
+            b.Property(x => x.Id).HasColumnName("id").UseIdentityByDefaultColumn();
+            b.Property(x => x.CanonicalId).HasColumnName("canonical_id").HasMaxLength(64).IsRequired();
+            b.Property(x => x.AssetClass).HasColumnName("asset_class").HasMaxLength(24).IsRequired();
+            b.Property(x => x.Market).HasColumnName("market").HasMaxLength(24).IsRequired();
+            b.Property(x => x.Symbol).HasColumnName("symbol").HasMaxLength(24).IsRequired();
+            b.Property(x => x.Name).HasColumnName("name").HasMaxLength(160).IsRequired();
+            b.Property(x => x.Category).HasColumnName("category").HasMaxLength(32).IsRequired();
+            b.Property(x => x.TradingCurrency).HasColumnName("trading_currency").HasMaxLength(8).IsRequired();
+            b.Property(x => x.Price).HasColumnName("price").HasPrecision(28, 10).IsRequired();
+            b.Property(x => x.Change).HasColumnName("change").HasPrecision(28, 10);
+            b.Property(x => x.ChangePercent).HasColumnName("change_percent").HasPrecision(16, 6);
+            b.Property(x => x.Volume).HasColumnName("volume").HasPrecision(28, 4);
+            b.Property(x => x.MarketCap).HasColumnName("market_cap").HasPrecision(28, 4);
+            b.Property(x => x.Open).HasColumnName("open").HasPrecision(28, 10);
+            b.Property(x => x.High).HasColumnName("high").HasPrecision(28, 10);
+            b.Property(x => x.Low).HasColumnName("low").HasPrecision(28, 10);
+            b.Property(x => x.Close).HasColumnName("close").HasPrecision(28, 10);
+            b.Property(x => x.QuoteTimestamp).HasColumnName("quote_timestamp").IsRequired();
+            b.Property(x => x.IngestedAtUtc).HasColumnName("ingested_at_utc").IsRequired();
+            b.Property(x => x.Granularity).HasColumnName("granularity").HasMaxLength(16).IsRequired();
+            b.Property(x => x.ValidityState).HasColumnName("validity_state").HasMaxLength(16).IsRequired();
+            b.Property(x => x.Provider).HasColumnName("provider").HasMaxLength(64).IsRequired();
+            b.Property(x => x.Attribution).HasColumnName("attribution").HasMaxLength(250).IsRequired();
+
+            b.HasIndex(x => new { x.CanonicalId, x.Provider })
+                .HasDatabaseName("ux_market_snapshots_canonical_provider")
+                .IsUnique();
+
+            b.HasIndex(x => new { x.Category, x.QuoteTimestamp })
+                .IsDescending(false, true)
+                .HasDatabaseName("ix_market_snapshots_category_ts");
         });
     }
 }

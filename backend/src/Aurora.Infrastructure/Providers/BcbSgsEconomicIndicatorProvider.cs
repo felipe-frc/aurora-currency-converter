@@ -21,8 +21,12 @@ public sealed class BcbSgsEconomicIndicatorProvider : IEconomicIndicatorProvider
         new("BR_SELIC_TARGET", "432", "BR", "Taxa Selic Meta", "Selic Target Rate", "% a.a.", DataGranularity.Daily, TimeZoneSP, ProviderDisplayName, AttributionText),
         new("BR_SELIC_DAILY", "11", "BR", "Taxa Selic Diária", "Selic Daily Rate", "% a.d.", DataGranularity.Daily, TimeZoneSP, ProviderDisplayName, AttributionText),
         new("BR_IPCA_MONTHLY", "433", "BR", "IPCA — Inflação Oficial Mensal", "IPCA Monthly Inflation", "% a.m.", DataGranularity.Monthly, TimeZoneSP, ProviderDisplayName, AttributionText),
+        new("BR_IPCA_12M", "13522", "BR", "IPCA — Acumulado em 12 Meses", "IPCA 12-Month Accumulated", "% a.a.", DataGranularity.Monthly, TimeZoneSP, ProviderDisplayName, AttributionText),
+        new("BR_INPC_MONTHLY", "188", "BR", "INPC — Inflação Mensal", "INPC Monthly Inflation", "% a.m.", DataGranularity.Monthly, TimeZoneSP, ProviderDisplayName, AttributionText),
         new("BR_CDI_DAILY", "12", "BR", "Taxa CDI Diária", "CDI Daily Rate", "% a.d.", DataGranularity.Daily, TimeZoneSP, ProviderDisplayName, AttributionText),
         new("BR_IGPM_MONTHLY", "189", "BR", "IGP-M Mensal", "IGP-M Monthly Index", "% a.m.", DataGranularity.Monthly, TimeZoneSP, ProviderDisplayName, AttributionText),
+        new("BR_UNEMPLOYMENT_PNAD", "24369", "BR", "Taxa de Desocupação (PNAD Contínua)", "Unemployment Rate (PNAD)", "%", DataGranularity.Monthly, TimeZoneSP, ProviderDisplayName, AttributionText),
+        new("BR_GDP_GROWTH_ANNUAL", "7326", "BR", "PIB — Variação Real Anual", "Brazil Annual Real GDP Growth", "% a.a.", DataGranularity.Historical, TimeZoneSP, ProviderDisplayName, AttributionText),
     ];
 
     private readonly HttpClient _httpClient;

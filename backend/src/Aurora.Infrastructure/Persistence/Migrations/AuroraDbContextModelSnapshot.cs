@@ -73,6 +73,107 @@ namespace Aurora.Infrastructure.Persistence.Migrations
                     b.ToTable("assets", (string)null);
                 });
 
+            modelBuilder.Entity("Aurora.Infrastructure.Persistence.CommodityObservationEntity", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("Attribution")
+                        .IsRequired()
+                        .HasMaxLength(250)
+                        .HasColumnType("character varying(250)")
+                        .HasColumnName("attribution");
+
+                    b.Property<string>("CanonicalId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("canonical_id");
+
+                    b.Property<string>("Category")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("category");
+
+                    b.Property<string>("CommodityCode")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("commodity_code");
+
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .HasMaxLength(8)
+                        .HasColumnType("character varying(8)")
+                        .HasColumnName("currency");
+
+                    b.Property<string>("Frequency")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("frequency");
+
+                    b.Property<DateTimeOffset>("IngestedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("ingested_at_utc");
+
+                    b.Property<string>("NameEnUs")
+                        .IsRequired()
+                        .HasMaxLength(160)
+                        .HasColumnType("character varying(160)")
+                        .HasColumnName("name_en_us");
+
+                    b.Property<string>("NamePtBr")
+                        .IsRequired()
+                        .HasMaxLength(160)
+                        .HasColumnType("character varying(160)")
+                        .HasColumnName("name_pt_br");
+
+                    b.Property<string>("PriceType")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("price_type");
+
+                    b.Property<string>("Provider")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("provider");
+
+                    b.Property<DateOnly>("ReferenceDate")
+                        .HasColumnType("date")
+                        .HasColumnName("reference_date");
+
+                    b.Property<string>("Unit")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("unit");
+
+                    b.Property<decimal>("Value")
+                        .HasPrecision(24, 8)
+                        .HasColumnType("numeric(24,8)")
+                        .HasColumnName("value");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CommodityCode", "ReferenceDate")
+                        .IsDescending(false, true)
+                        .HasDatabaseName("ix_commodity_observations_code_date_desc");
+
+                    b.HasIndex("CommodityCode", "ReferenceDate", "Provider")
+                        .IsUnique()
+                        .HasDatabaseName("ux_commodity_observations_natural");
+
+                    b.ToTable("commodity_observations", (string)null);
+                });
+
             modelBuilder.Entity("Aurora.Infrastructure.Persistence.CurrencyEntity", b =>
                 {
                     b.Property<string>("Code")
@@ -365,6 +466,96 @@ namespace Aurora.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Aurora.Infrastructure.Persistence.EconomicCalendarEventEntity", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("ActualValue")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("actual_value");
+
+                    b.Property<string>("Category")
+                        .IsRequired()
+                        .HasMaxLength(48)
+                        .HasColumnType("character varying(48)")
+                        .HasColumnName("category");
+
+                    b.Property<string>("CountryCode")
+                        .IsRequired()
+                        .HasMaxLength(4)
+                        .HasColumnType("character varying(4)")
+                        .HasColumnName("country_code");
+
+                    b.Property<string>("ExternalEventId")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("external_event_id");
+
+                    b.Property<string>("ForecastValue")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("forecast_value");
+
+                    b.Property<DateTimeOffset>("IngestedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("ingested_at_utc");
+
+                    b.Property<string>("PreviousValue")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("previous_value");
+
+                    b.Property<DateTimeOffset>("ScheduledAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("scheduled_at_utc");
+
+                    b.Property<string>("SourceName")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("source_name");
+
+                    b.Property<string>("SourceUrl")
+                        .HasMaxLength(280)
+                        .HasColumnType("character varying(280)")
+                        .HasColumnName("source_url");
+
+                    b.Property<string>("TimeZoneId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("time_zone_id");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(280)
+                        .HasColumnType("character varying(280)")
+                        .HasColumnName("title");
+
+                    b.Property<string>("Unit")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("unit");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ExternalEventId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_economic_calendar_external_id");
+
+                    b.HasIndex("ScheduledAtUtc", "CountryCode")
+                        .HasDatabaseName("ix_economic_calendar_scheduled_country");
+
+                    b.ToTable("economic_calendar_events", (string)null);
+                });
+
             modelBuilder.Entity("Aurora.Infrastructure.Persistence.EconomicIndicatorEntity", b =>
                 {
                     b.Property<long>("Id")
@@ -577,6 +768,147 @@ namespace Aurora.Infrastructure.Persistence.Migrations
                     b.ToTable("ingestion_runs", (string)null);
                 });
 
+            modelBuilder.Entity("Aurora.Infrastructure.Persistence.MarketAssetSnapshotEntity", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("AssetClass")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)")
+                        .HasColumnName("asset_class");
+
+                    b.Property<string>("Attribution")
+                        .IsRequired()
+                        .HasMaxLength(250)
+                        .HasColumnType("character varying(250)")
+                        .HasColumnName("attribution");
+
+                    b.Property<string>("CanonicalId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("canonical_id");
+
+                    b.Property<string>("Category")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("category");
+
+                    b.Property<decimal?>("Change")
+                        .HasPrecision(28, 10)
+                        .HasColumnType("numeric(28,10)")
+                        .HasColumnName("change");
+
+                    b.Property<decimal?>("ChangePercent")
+                        .HasPrecision(16, 6)
+                        .HasColumnType("numeric(16,6)")
+                        .HasColumnName("change_percent");
+
+                    b.Property<decimal?>("Close")
+                        .HasPrecision(28, 10)
+                        .HasColumnType("numeric(28,10)")
+                        .HasColumnName("close");
+
+                    b.Property<string>("Granularity")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("granularity");
+
+                    b.Property<decimal?>("High")
+                        .HasPrecision(28, 10)
+                        .HasColumnType("numeric(28,10)")
+                        .HasColumnName("high");
+
+                    b.Property<DateTimeOffset>("IngestedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("ingested_at_utc");
+
+                    b.Property<decimal?>("Low")
+                        .HasPrecision(28, 10)
+                        .HasColumnType("numeric(28,10)")
+                        .HasColumnName("low");
+
+                    b.Property<string>("Market")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)")
+                        .HasColumnName("market");
+
+                    b.Property<decimal?>("MarketCap")
+                        .HasPrecision(28, 4)
+                        .HasColumnType("numeric(28,4)")
+                        .HasColumnName("market_cap");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(160)
+                        .HasColumnType("character varying(160)")
+                        .HasColumnName("name");
+
+                    b.Property<decimal?>("Open")
+                        .HasPrecision(28, 10)
+                        .HasColumnType("numeric(28,10)")
+                        .HasColumnName("open");
+
+                    b.Property<decimal>("Price")
+                        .HasPrecision(28, 10)
+                        .HasColumnType("numeric(28,10)")
+                        .HasColumnName("price");
+
+                    b.Property<string>("Provider")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("provider");
+
+                    b.Property<DateTimeOffset>("QuoteTimestamp")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("quote_timestamp");
+
+                    b.Property<string>("Symbol")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)")
+                        .HasColumnName("symbol");
+
+                    b.Property<string>("TradingCurrency")
+                        .IsRequired()
+                        .HasMaxLength(8)
+                        .HasColumnType("character varying(8)")
+                        .HasColumnName("trading_currency");
+
+                    b.Property<string>("ValidityState")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("validity_state");
+
+                    b.Property<decimal?>("Volume")
+                        .HasPrecision(28, 4)
+                        .HasColumnType("numeric(28,4)")
+                        .HasColumnName("volume");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CanonicalId", "Provider")
+                        .IsUnique()
+                        .HasDatabaseName("ux_market_snapshots_canonical_provider");
+
+                    b.HasIndex("Category", "QuoteTimestamp")
+                        .IsDescending(false, true)
+                        .HasDatabaseName("ix_market_snapshots_category_ts");
+
+                    b.ToTable("market_asset_snapshots", (string)null);
+                });
+
             modelBuilder.Entity("Aurora.Infrastructure.Persistence.ProviderEntity", b =>
                 {
                     b.Property<Guid>("Id")
@@ -653,6 +985,36 @@ namespace Aurora.Infrastructure.Persistence.Migrations
                             DisplayName = "BCB/SGS",
                             LicenseType = "ODbL 1.0",
                             Slug = "bcb-sgs"
+                        },
+                        new
+                        {
+                            Id = new Guid("11111111-1111-1111-1111-111111111104"),
+                            AllowsPublicDisplay = true,
+                            AllowsRedistribution = true,
+                            AttributionText = "Source: World Bank Open Data (CC BY 4.0)",
+                            DisplayName = "World Bank Open Data",
+                            LicenseType = "CC BY 4.0",
+                            Slug = "world-bank"
+                        },
+                        new
+                        {
+                            Id = new Guid("11111111-1111-1111-1111-111111111105"),
+                            AllowsPublicDisplay = true,
+                            AllowsRedistribution = true,
+                            AttributionText = "Fonte: Banco Central do Brasil — Índice de Commodities Brasil (IC-Br)",
+                            DisplayName = "BCB/SGS IC-Br",
+                            LicenseType = "ODbL 1.0",
+                            Slug = "bcb-icbr"
+                        },
+                        new
+                        {
+                            Id = new Guid("11111111-1111-1111-1111-111111111106"),
+                            AllowsPublicDisplay = true,
+                            AllowsRedistribution = true,
+                            AttributionText = "Fonte: IBGE — Serviço de Dados (Calendário Oficial)",
+                            DisplayName = "IBGE Serviço de Dados",
+                            LicenseType = "Dados Abertos Governo Federal",
+                            Slug = "ibge-calendar"
                         });
                 });
 

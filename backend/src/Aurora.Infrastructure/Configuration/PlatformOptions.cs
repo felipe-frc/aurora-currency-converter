@@ -2,6 +2,13 @@ using System.ComponentModel.DataAnnotations;
 
 namespace Aurora.Infrastructure.Configuration;
 
+public sealed class GatedProviderSettings
+{
+    public bool Enabled { get; set; }
+    public string? ApiKey { get; set; }
+    public string? BaseUrl { get; set; }
+}
+
 public sealed class ProviderOptions : IValidatableObject
 {
     public const string SectionName = "Providers";
@@ -15,6 +22,36 @@ public sealed class ProviderOptions : IValidatableObject
     [Required]
     public string BcbPtaxBaseUrl { get; set; } = "https://olinda.bcb.gov.br/olinda/servico/PTAX/versao/v1/odata";
 
+    [Required]
+    public string WorldBankBaseUrl { get; set; } = "https://api.worldbank.org/v2";
+
+    [Required]
+    public string IbgeCalendarBaseUrl { get; set; } = "https://servicodados.ibge.gov.br/api/v3";
+
+    public GatedProviderSettings CoinGecko { get; set; } = new()
+    {
+        Enabled = false,
+        BaseUrl = "https://api.coingecko.com/api/v3",
+    };
+
+    public GatedProviderSettings Brapi { get; set; } = new()
+    {
+        Enabled = false,
+        BaseUrl = "https://brapi.dev/api",
+    };
+
+    public GatedProviderSettings AlphaVantage { get; set; } = new()
+    {
+        Enabled = false,
+        BaseUrl = "https://www.alphavantage.co",
+    };
+
+    public GatedProviderSettings Eia { get; set; } = new()
+    {
+        Enabled = false,
+        BaseUrl = "https://api.eia.gov/v2",
+    };
+
     [Range(1, 60)]
     public int AttemptTimeoutSeconds { get; set; } = 6;
 
@@ -26,13 +63,26 @@ public sealed class ProviderOptions : IValidatableObject
 
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {
-        foreach (var (name, rawUrl) in new[]
+        var urlsToValidate = new List<(string Name, string? Url)>
         {
             (nameof(FrankfurterBaseUrl), FrankfurterBaseUrl),
             (nameof(BcbSgsBaseUrl), BcbSgsBaseUrl),
             (nameof(BcbPtaxBaseUrl), BcbPtaxBaseUrl),
-        })
+            (nameof(WorldBankBaseUrl), WorldBankBaseUrl),
+            (nameof(IbgeCalendarBaseUrl), IbgeCalendarBaseUrl),
+            ("CoinGecko.BaseUrl", CoinGecko.BaseUrl),
+            ("Brapi.BaseUrl", Brapi.BaseUrl),
+            ("AlphaVantage.BaseUrl", AlphaVantage.BaseUrl),
+            ("Eia.BaseUrl", Eia.BaseUrl),
+        };
+
+        foreach (var (name, rawUrl) in urlsToValidate)
         {
+            if (string.IsNullOrWhiteSpace(rawUrl))
+            {
+                continue;
+            }
+
             if (!Uri.TryCreate(rawUrl, UriKind.Absolute, out var uri))
             {
                 yield return new ValidationResult($"{name} must be a valid absolute URI.", [name]);

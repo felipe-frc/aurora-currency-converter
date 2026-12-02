@@ -1,9 +1,13 @@
 using System.Net;
 using System.Threading.RateLimiting;
 using Aurora.Application.Abstractions;
+using Aurora.Application.Calculators;
+using Aurora.Application.Calendar;
+using Aurora.Application.Commodities;
 using Aurora.Application.DataIngestion;
 using Aurora.Application.EconomicIndicators;
 using Aurora.Application.ExchangeRates;
+using Aurora.Application.Markets;
 using Aurora.Infrastructure.Caching;
 using Aurora.Infrastructure.Configuration;
 using Aurora.Infrastructure.DataIngestion;
@@ -66,6 +70,7 @@ public static class DependencyInjection
         services.AddSingleton<IFinancialTelemetry>(sp => sp.GetRequiredService<AuroraMetrics>());
         services.AddSingleton<IFinancialCache, RedisFinancialCache>();
         services.AddScoped<IFinancialDataStore, EfFinancialDataStore>();
+        services.AddScoped<IPlatformDataStore, EfPlatformDataStore>();
 
         ConfigureResilientHttpClient<IExchangeRateProvider, FrankfurterExchangeRateProvider>(
             services,
@@ -82,8 +87,38 @@ public static class DependencyInjection
             "bcb-sgs",
             opts => EnsureTrailingSlash(opts.BcbSgsBaseUrl));
 
+        ConfigureResilientHttpClient<IEconomicIndicatorProvider, WorldBankEconomicIndicatorProvider>(
+            services,
+            "world-bank",
+            opts => EnsureTrailingSlash(opts.WorldBankBaseUrl));
+
+        ConfigureResilientHttpClient<ICommodityProvider, BcbIcBrCommodityProvider>(
+            services,
+            "bcb-icbr",
+            opts => EnsureTrailingSlash(opts.BcbSgsBaseUrl));
+
+        ConfigureResilientHttpClient<IEconomicCalendarProvider, IbgeCalendarProvider>(
+            services,
+            "ibge-calendar",
+            opts => EnsureTrailingSlash(opts.IbgeCalendarBaseUrl));
+
+        ConfigureResilientHttpClient<IMarketAssetProvider, CoinGeckoCryptoProvider>(
+            services,
+            "coingecko",
+            opts => EnsureTrailingSlash(opts.CoinGecko.BaseUrl ?? "https://api.coingecko.com/api/v3"));
+
+        services.AddScoped<ICommodityProvider, EiaCommodityProvider>();
+        services.AddScoped<IMarketAssetProvider, BrapiEquityProvider>();
+        services.AddScoped<IMarketAssetProvider, AlphaVantageEquityProvider>();
+        services.AddScoped<IMarketAssetProvider, MarketIndicesGatedProvider>();
+        services.AddScoped<IProviderGovernanceRegistry, ProviderGovernanceRegistry>();
+
         services.AddScoped<ExchangeRateService>();
         services.AddScoped<EconomicIndicatorService>();
+        services.AddScoped<CommodityService>();
+        services.AddScoped<EconomicCalendarService>();
+        services.AddScoped<MarketDataService>();
+        services.AddScoped<FinancialCalculatorService>();
         services.AddScoped<FinancialIngestionCoordinator>();
         services.AddHostedService<ScheduledIngestionHostedService>();
 

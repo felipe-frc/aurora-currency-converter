@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Threading.RateLimiting;
 using Aurora.Api.Contracts;
+using Aurora.Api.Endpoints;
 using Aurora.Api.Infrastructure;
 using Aurora.Application.EconomicIndicators;
 using Aurora.Application.ExchangeRates;
@@ -330,6 +331,8 @@ v1.MapGet("/economics/history", async (
                 DecimalFormatting.FormatIndicator(p.Value)))
             .ToArray()));
 });
+
+v1.MapPlatformEndpoints();
 
 await app.RunAsync();
 
