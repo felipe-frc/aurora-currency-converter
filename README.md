@@ -1,29 +1,46 @@
 [![CI (Front-end)](https://github.com/felipe-frc/aurora-currency-converter/actions/workflows/frontend-ci.yml/badge.svg)](https://github.com/felipe-frc/aurora-currency-converter/actions/workflows/frontend-ci.yml)
-![Version](https://img.shields.io/badge/version-2.4.1-blue)
+[![CI (Back-end & Containers)](https://github.com/felipe-frc/aurora-currency-converter/actions/workflows/backend-ci.yml/badge.svg)](https://github.com/felipe-frc/aurora-currency-converter/actions/workflows/backend-ci.yml)
+[![Security](https://github.com/felipe-frc/aurora-currency-converter/actions/workflows/security.yml/badge.svg)](https://github.com/felipe-frc/aurora-currency-converter/actions/workflows/security.yml)
+![Version](https://img.shields.io/badge/version-3.0.0--alpha.1-orange)
 ![License](https://img.shields.io/badge/license-MIT-green)
 ![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white)
-![Vite](https://img.shields.io/badge/Vite-Bundler-646CFF?logo=vite&logoColor=white)
-![Tests](https://img.shields.io/badge/tests-Vitest-yellow)
+![.NET](https://img.shields.io/badge/.NET-10%20LTS-512BD4?logo=dotnet&logoColor=white)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-17-4169E1?logo=postgresql&logoColor=white)
+![Redis](https://img.shields.io/badge/Redis-7-DC382D?logo=redis&logoColor=white)
+![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)
+![Tests](https://img.shields.io/badge/tests-Vitest%20%2B%20xUnit-yellow)
 ![E2E](https://img.shields.io/badge/E2E-Playwright-2EAD33?logo=playwright&logoColor=white)
-![Coverage](https://img.shields.io/badge/coverage-enabled-brightgreen)
-![Deploy](https://img.shields.io/badge/deploy-Vercel-black?logo=vercel)
+![Deploy](https://img.shields.io/badge/front--end-Vercel-black?logo=vercel)
 
-# 💱 Aurora Currency Converter
+# 💱 Aurora FX 3.0 (Aurora Currency Converter)
 
-Aplicação front-end desenvolvida com **React 19**, **TypeScript**, **Vite** e **Tailwind CSS**, criada para demonstrar práticas de engenharia de software aplicadas a uma interface real: separação de responsabilidades, custom hooks, integração resiliente com API externa, internacionalização, persistência local, testes automatizados, testes E2E e integração contínua.
+Plataforma full stack de inteligência financeira em evolução incremental a partir do **Aurora Currency Converter**. A versão **`v3.0.0-alpha.1`** consolida a fundação de engenharia, segurança, qualidade e arquitetura modular combinando **React 19 + TypeScript + Vite 8** no front-end com um **Monólito Modular em ASP.NET Core 10 LTS**, **PostgreSQL**, **Redis** e **Docker Compose** no back-end.
 
-Embora o domínio seja um conversor de moedas, o foco técnico do projeto está na construção de uma base front-end organizada, tipada e testável. A lógica principal foi isolada em hooks e services, o estado compartilhado utiliza Context API, a interface possui suporte a **pt-BR e en-US**, e o pipeline de CI valida lint, tipagem, testes com cobertura, testes E2E com Playwright e build de produção.
+> **Status atual de publicação:** o front-end está publicado na **Vercel** operando em modo transicional compatível; o back-end `.NET 10` + PostgreSQL + Redis está implementado, validado em CI (Testcontainers + Docker Compose) e pronto para execução local, **ainda sem deploy em nuvem em produção** (previsto nas próximas etapas).
 
 ---
 
 ## 🌐 Acesse o Projeto
 
-🔗 **Deploy:** [aurora-currency-converter.vercel.app](https://aurora-currency-converter.vercel.app/)
+🔗 **Deploy (Front-end):** [aurora-currency-converter.vercel.app](https://aurora-currency-converter.vercel.app/)
 
 📂 **Repositório:** [github.com/felipe-frc/aurora-currency-converter](https://github.com/felipe-frc/aurora-currency-converter)
 
-A aplicação está publicada na **Vercel** com deploy automatizado a cada atualização enviada para a branch `main`.
+📐 **Documentação Arquitetural:** [Visão Geral (C4)](./docs/architecture/overview.md) · [Contratos `/api/v1`](./docs/architecture/api-contracts.md) · [Catálogo de Provedores](./docs/architecture/data-providers.md) · [ADRs](./docs/adr/)
+
+---
+
+## 📊 Escopo Atual vs. Evolução Planejada
+
+| Categoria | Estado | Detalhes |
+| :--- | :---: | :--- |
+| **Conversor de moedas, tema claro/escuro, i18n (`pt-BR`/`en-US`), favoritos e histórico local** | **Implementado** | Front-end React 19 publicado na Vercel com suporte a `minorUnits` ISO 4217 (`JPY = 0`), validação finita/limites e contrato `/api/v1/convert` via `VITE_PLATFORM_API_URL` |
+| **Monólito Modular `.NET 10 LTS` (`Domain`, `Application`, `Infrastructure`, `Api`)** | **Implementado (Local / CI)** | Engine financeira `decimal` 128-bit (direta, inversa, cruzada via pivô e lote até 25 itens), modelo unificado de ativos, `CompoundInterestCalculator`, RFC 9457 `ProblemDetails`, rate limiting, CORS, OpenAPI e OpenTelemetry |
+| **Fontes institucionais oficiais sem chave (Frankfurter v2, BCB PTAX, BCB SGS)** | **Implementado (Local / CI)** | Cotações de câmbio, séries históricas FX e 5 indicadores macroeconômicos brasileiros (Selic Meta, Selic Diária, IPCA, CDI, IGP-M) com atribuição ODbL |
+| **Persistência PostgreSQL + Cache Redis + Docker Compose** | **Implementado (Local / CI)** | EF Core 10 com migration `InitialCreate`, upserts idempotentes, lease via advisory lock, cache Redis com single-flight e degradação graciosa, containers não-root isolados |
+| **Portal financeiro completo (UI de gráficos históricos, comparador de ativos, simuladores, observabilidade avançada e deploy do back-end em nuvem)** | **Planejado** | Previsto para as Etapas 03, 04 e 05 do roadmap |
+| **Criptomoedas (CoinGecko), Ações/Índices B3 (brapi), Ações internacionais e Commodities** | **Condicionado a provedores externos** | Contratos de domínio preparados; endpoints não publicados até provisionamento de chaves/licenças autorizadas (sem dados simulados em produção) |
 
 ---
 
@@ -156,25 +173,18 @@ Este projeto foi desenvolvido com o objetivo de praticar e demonstrar conhecimen
 
 ## 🛠️ Tecnologias
 
-| Camada                      | Tecnologia               |
-| --------------------------- | ------------------------ |
-| Linguagem                   | TypeScript               |
-| Biblioteca                  | React                    |
-| Bundler                     | Vite                     |
-| Estilização                 | Tailwind CSS             |
-| Componentes acessíveis      | Radix UI                 |
-| Roteamento                  | Wouter                   |
-| Ícones                      | Lucide React             |
-| Notificações                | Sonner                   |
-| Testes unitários/integrados | Vitest + Testing Library |
-| Testes E2E                  | Playwright               |
-| Navegador E2E               | Chromium                 |
-| Cobertura                   | Vitest Coverage V8       |
-| Ambiente de testes          | jsdom                    |
-| Linting                     | ESLint                   |
-| CI/CD                       | GitHub Actions           |
-| Deploy                      | Vercel                   |
-| Versionamento               | Git / GitHub             |
+| Camada                         | Tecnologia                                                            |
+| ------------------------------ | --------------------------------------------------------------------- |
+| **Front-end**                  | React 19, TypeScript 5.9, Vite 8, Tailwind CSS 4, Radix UI, Wouter    |
+| **Back-end**                   | ASP.NET Core 10 LTS (Monólito Modular: Domain, Application, Infra, API) |
+| **Persistência e Cache**       | PostgreSQL 17 (EF Core 10 / Npgsql) e Redis 7 (`StackExchange.Redis`) |
+| **Resiliência e Observabilidade** | `Microsoft.Extensions.Http.Resilience` (Polly v8), OpenTelemetry, RFC 9457 |
+| **Fontes Oficiais Integradas** | Frankfurter API v2 (ECB), Banco Central do Brasil (PTAX & SGS / ODbL) |
+| **Infraestrutura Local**       | Docker Compose (`postgres`, `redis`, `migrator`, `api`, `frontend`)   |
+| **Testes Front-end**           | Vitest + Testing Library (`jsdom`, V8 Coverage) e Playwright (Chromium) |
+| **Testes Back-end**            | xUnit, FsCheck (propriedades matemáticas), NetArchTest e Testcontainers |
+| **Qualidade e Segurança**      | ESLint, Gitleaks, CodeQL (JS/TS + C#), `npm audit`, NuGet audit, Dependabot |
+| **CI/CD e Deploy**             | GitHub Actions (7 checks obrigatórios na `main`) e Vercel (Front-end) |
 
 ---
 
@@ -634,7 +644,50 @@ O deploy na Vercel é atualizado automaticamente a cada alteração enviada para
 
 ---
 
+### Execução Full Stack Local (Docker Compose)
+
+Para subir toda a plataforma localmente (PostgreSQL 17, Redis 7, migrations automáticas, API `.NET 10` em `http://localhost:8080` e Front-end integrado em `http://localhost:3000`):
+
+```bash
+cp .env.compose.example .env
+# Defina AURORA_DB_PASSWORD no arquivo .env (nunca versione credenciais)
+docker compose up --build
+```
+
+Para executar a suíte completa de testes do back-end (requer `.NET 10 SDK` e Docker ativo para Testcontainers):
+
+```bash
+dotnet test backend/AuroraFx.sln --configuration Release
+```
+
+---
+
+## 🗺️ Roadmap — Evolução Aurora FX 3.0
+
+| Etapa | Escopo | Estado |
+| :---: | :--- | :---: |
+| **Etapa 00** | Auditoria técnica integral, baseline de qualidade, segurança e análise financeira | **Concluída** |
+| **Etapa 01** | Fundação de repositório, Node 24 LTS, type-check efetivo, CI endurecido, Gitleaks, CodeQL, Dependabot e governança (PR #1) | **Concluída** |
+| **Etapa 02** | Monorepo full stack, Monólito Modular `.NET 10`, engine decimal, PostgreSQL, Redis, Frankfurter v2 + BCB PTAX/SGS, `/api/v1`, Docker Compose, Testcontainers e documentação C4/ADRs (PR #8) | **Concluída (`v3.0.0-alpha.1`)** |
+| **Etapa 03** | Expansão do portal financeiro público (UI de séries históricas, indicadores econômicos, comparadores, simuladores e fontes adicionais autorizadas) | **Planejada** |
+| **Etapa 04** | Observabilidade avançada, testes de carga (`k6`), otimização de performance e hardening operacional | **Planejada** |
+| **Etapa 05** | Deploy de produção do back-end em nuvem, fechamento de documentação final e lançamento estável `v3.0.0` | **Planejada** |
+
+---
+
 ## 🧾 Releases
+
+### v3.0.0-alpha.1 — Financial Platform Core *(Pre-release)*
+
+Marco inicial de pré-release que consolida as **Etapas 01 e 02** do Aurora FX 3.0 — representando a **fundação técnica full stack** da plataforma (não o lançamento estável definitivo).
+
+Principais entregas:
+
+- Fundação de segurança, governança e quality gates com Node.js 24 LTS, `type-check` efetivo, Gitleaks, CodeQL (JS/TS e C#), auditoria de dependências e Dependabot (PR #1);
+- Reorganização definitiva em monorepo (`frontend/` + `backend/` + `docs/`) com `vercel.json` versionado;
+- Monólito Modular em **ASP.NET Core 10 LTS** com engine financeira `decimal` 128-bit, ISO 4217 `minorUnits`, PostgreSQL + EF Core migrations, cache distribuído Redis e resiliência Polly v8 (PR #8);
+- Integração real com fontes institucionais abertas sem chave (**Frankfurter v2**, **BCB PTAX** e **BCB SGS**);
+- Orquestração local com Docker Compose, 62 testes Vitest + 5 Playwright + 28 testes .NET (Unit/FsCheck/NetArchTest/Testcontainers) e documentação arquitetural C4 + ADRs 0001–0004.
 
 ### v2.4.1 — Fechamento final, correções de UX e preparação para release **Latest**
 
