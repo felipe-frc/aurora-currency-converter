@@ -70,7 +70,7 @@ public sealed class MarketDataService
         }
 
         var items = await _cache.GetOrCreateAsync(
-            $"markets:{normalized}:latest",
+            $"markets:v2:{normalized}:latest",
             QuotesCacheTtl,
             async ct =>
             {
@@ -79,16 +79,24 @@ public sealed class MarketDataService
                     var live = await enabledProvider.FetchQuotesAsync(null, ct);
                     if (live.Count > 0)
                     {
-                        await _platformStore.UpsertMarketSnapshotsAsync(live, ct);
+                        // Strictly enforce provider licensing: only persist to durable PostgreSQL
+                        // when redistribution/storage is explicitly permitted (e.g. never persist CoinGecko Demo).
+                        if (enabledProvider.GovernanceInfo.AllowsRedistribution)
+                        {
+                            await _platformStore.UpsertMarketSnapshotsAsync(live, ct);
+                        }
+
                         return live;
                     }
                 }
                 catch (ExternalProviderException)
                 {
-                    // Fallback to persisted snapshots if available
+                    // Fallback to persisted snapshots only when storage is licensed
                 }
 
-                return await _platformStore.GetMarketSnapshotsAsync(normalized, ct);
+                return enabledProvider.GovernanceInfo.AllowsRedistribution
+                    ? await _platformStore.GetMarketSnapshotsAsync(normalized, ct)
+                    : [];
             },
             cancellationToken);
 
@@ -133,7 +141,11 @@ public sealed class MarketDataService
         }
 
         var quotes = await enabledProvider.FetchQuotesAsync([normalizedSymbol], cancellationToken);
-        var history = await enabledProvider.FetchHistoryAsync(normalizedSymbol, fromDate, toDate, cancellationToken);
+        var history = await _cache.GetOrCreateAsync(
+            $"markets:{normalized}:history:{normalizedSymbol}:{fromDate:yyyyMMdd}:{toDate:yyyyMMdd}",
+            TimeSpan.FromMinutes(30),
+            ct => enabledProvider.FetchHistoryAsync(normalizedSymbol, fromDate, toDate, ct),
+            cancellationToken);
         var quote = quotes.FirstOrDefault();
 
         return new MarketAssetDetailResult(
@@ -225,12 +237,18 @@ public sealed class MarketDataService
             }
         }
 
-        // 4. Persisted market snapshots (equities/indices/crypto when enabled)
+        // 4. Market snapshots (ephemeral Redis cache for CoinGecko Demo + persisted snapshots if licensed)
         if (classFilter is null or "EQ" or "EQUITY" or "IDX" or "MARKETINDEX" or "CRYPTO" or "CRYPTOCURRENCY")
         {
             foreach (var category in new[] { "br-equities", "global-equities", "indices", "crypto" })
             {
-                var snapshots = await _platformStore.GetMarketSnapshotsAsync(category, cancellationToken);
+                IReadOnlyList<MarketAssetSnapshot> snapshots = await _platformStore.GetMarketSnapshotsAsync(category, cancellationToken);
+                if (snapshots.Count == 0 && category == "crypto")
+                {
+                    var liveCrypto = await GetCategoryQuotesAsync("crypto", cancellationToken);
+                    snapshots = liveCrypto.Items;
+                }
+
                 foreach (var s in snapshots)
                 {
                     if (classFilter is not null &&
@@ -242,17 +260,38 @@ public sealed class MarketDataService
 
                     if (Matches(q, s.AssetId.Symbol, s.Name, s.AssetId.Canonical, s.AssetId.Market))
                     {
-                        results.Add(new SearchableAssetItem(
-                            s.AssetId.Canonical,
-                            s.AssetId.AssetClass.ToString(),
-                            s.AssetId.Market,
-                            s.AssetId.Symbol,
-                            s.Name,
-                            s.Name,
-                            s.TradingCurrency,
-                            s.Provider,
-                            true));
+                        results.Add(new MarketAssetItemPlaceholder(s).ToSearchable());
                     }
+                }
+            }
+        }
+
+        // 5. Common FX currency pairs when searching "USD/BRL", "EUR/BRL", etc.
+        if (classFilter is null or "FX" or "FIATCURRENCY")
+        {
+            foreach (var (b, qt, pt, en) in new[]
+            {
+                ("USD", "BRL", "Dólar Americano / Real Brasileiro", "US Dollar / Brazilian Real"),
+                ("EUR", "BRL", "Euro / Real Brasileiro", "Euro / Brazilian Real"),
+                ("EUR", "USD", "Euro / Dólar Americano", "Euro / US Dollar"),
+                ("GBP", "BRL", "Libra Esterlina / Real Brasileiro", "British Pound / Brazilian Real"),
+                ("USD", "JPY", "Dólar Americano / Iene Japonês", "US Dollar / Japanese Yen"),
+            })
+            {
+                var pair = $"{b}/{qt}";
+                var canonical = $"FX:GLOBAL:{b}_{qt}";
+                if (Matches(q, pair, $"{b}{qt}", canonical, pt, en))
+                {
+                    results.Add(new SearchableAssetItem(
+                        canonical,
+                        "FiatCurrency",
+                        "GLOBAL",
+                        pair,
+                        pt,
+                        en,
+                        qt,
+                        "ECB/Frankfurter & BCB/PTAX",
+                        true));
                 }
             }
         }
@@ -265,6 +304,23 @@ public sealed class MarketDataService
             .ToArray();
     }
 
+    private readonly record struct MarketAssetItemPlaceholder(MarketAssetSnapshot Snapshot)
+    {
+        public SearchableAssetItem ToSearchable() => new(
+            Snapshot.AssetId.Canonical,
+            Snapshot.AssetId.AssetClass.ToString(),
+            Snapshot.AssetId.Market,
+            Snapshot.AssetId.Symbol,
+            Snapshot.Name,
+            Snapshot.Name,
+            Snapshot.TradingCurrency,
+            Snapshot.Provider,
+            true);
+    }
+
+    private static readonly System.Globalization.CompareInfo SearchCompare =
+        System.Globalization.CultureInfo.GetCultureInfo("pt-BR").CompareInfo;
+
     private static bool Matches(string query, params string[] fields)
     {
         if (string.IsNullOrEmpty(query))
@@ -272,7 +328,9 @@ public sealed class MarketDataService
             return true;
         }
 
-        return fields.Any(f => !string.IsNullOrEmpty(f) && f.Contains(query, StringComparison.OrdinalIgnoreCase));
+        return fields.Any(f =>
+            !string.IsNullOrEmpty(f) &&
+            SearchCompare.IndexOf(f, query, System.Globalization.CompareOptions.IgnoreCase | System.Globalization.CompareOptions.IgnoreNonSpace) >= 0);
     }
 
     private static string NormalizeCategory(string category)

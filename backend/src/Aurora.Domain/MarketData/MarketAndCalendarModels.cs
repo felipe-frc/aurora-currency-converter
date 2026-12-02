@@ -10,6 +10,24 @@ public enum ProviderOperationalState
     Degraded,
 }
 
+public enum ProviderConfigurationState
+{
+    Enabled,
+    Disabled,
+    CredentialRequired,
+    LicenseRestricted,
+}
+
+public enum ProviderHealthStatus
+{
+    Operational,
+    PartiallyOperational,
+    TemporarilyUnavailable,
+    StaleData,
+    RateLimitReached,
+    NotYetValidated,
+}
+
 public sealed record ProviderGovernanceInfo(
     string Slug,
     string DisplayName,
@@ -22,7 +40,14 @@ public sealed record ProviderGovernanceInfo(
     string AttributionText,
     string DocumentationUrl,
     string RateLimitSummary,
-    string? UnavailabilityReason);
+    string? UnavailabilityReason,
+    ProviderConfigurationState ConfigurationState = ProviderConfigurationState.Enabled,
+    ProviderHealthStatus HealthStatus = ProviderHealthStatus.NotYetValidated,
+    DateTimeOffset? LastAttemptAtUtc = null,
+    DateTimeOffset? LastSuccessAtUtc = null,
+    string? LastValidObservationDate = null,
+    string? FreshnessState = null,
+    string? KnownLimitation = null);
 
 public sealed record MarketAssetSnapshot(
     AssetIdentifier AssetId,

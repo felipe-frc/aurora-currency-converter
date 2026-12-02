@@ -95,7 +95,9 @@ public interface IPlatformDataStore
         string? category,
         int page,
         int pageSize,
-        CancellationToken cancellationToken);
+        CancellationToken cancellationToken,
+        string? source = null,
+        string? scope = null);
 
     Task<int> UpsertCalendarEventsAsync(
         IReadOnlyCollection<EconomicCalendarEvent> events,
