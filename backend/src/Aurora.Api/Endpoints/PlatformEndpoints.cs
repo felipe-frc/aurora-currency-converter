@@ -50,15 +50,81 @@ public static class PlatformEndpoints
             return Results.Ok(new { items });
         });
 
+        v1.MapGet("/fundamentals/br/{cvmCode}", async (
+            string cvmCode,
+            CvmFundamentalsProvider provider,
+            CancellationToken ct) =>
+        {
+            var data = await provider.GetCompanyFundamentalsAsync(cvmCode, ct);
+            if (data is null)
+            {
+                throw new DomainException("company_not_found", $"CVM company code '{cvmCode}' was not found in the active CVM catalog.");
+            }
+
+            return Results.Ok(data);
+        });
+
         v1.MapGet("/assets/search", async (
             string? q,
             string? assetClass,
             int? limit,
             MarketDataService service,
+            CvmFundamentalsProvider cvmProvider,
             CancellationToken ct) =>
         {
-            var items = await service.SearchAssetsAsync(q, assetClass, limit ?? 25, ct);
-            return Results.Ok(new AssetSearchResponseDto(items.Select(i => new SearchableAssetDto(
+            var max = Math.Clamp(limit ?? 25, 1, 50);
+            var items = (await service.SearchAssetsAsync(q, assetClass, max, ct)).ToList();
+
+            var trimmedQ = (q ?? string.Empty).Trim();
+            var classFilter = string.IsNullOrWhiteSpace(assetClass) ? null : assetClass.Trim().ToUpperInvariant();
+            if (!string.IsNullOrEmpty(trimmedQ) && (classFilter is null or "EQ" or "EQUITY"))
+            {
+                foreach (var sym in SecEdgarFundamentalsProvider.SupportedSymbols)
+                {
+                    if (sym.Contains(trimmedQ, StringComparison.OrdinalIgnoreCase))
+                    {
+                        items.Add(new SearchableAssetItem(
+                            $"EQ:US:{sym}",
+                            "Equity",
+                            "US",
+                            sym,
+                            $"{sym} (Ações EUA — SEC EDGAR & TradingView)",
+                            $"{sym} (US Equity — SEC EDGAR & TradingView)",
+                            "USD",
+                            "SEC EDGAR / TradingView",
+                            true));
+                    }
+                }
+
+                try
+                {
+                    var brCompanies = await cvmProvider.SearchCompaniesAsync(trimmedQ, 5, ct);
+                    foreach (var c in brCompanies)
+                    {
+                        items.Add(new SearchableAssetItem(
+                            $"EQ:BR:CVM_{c.CvmCode}",
+                            "Equity",
+                            "BR",
+                            $"CVM {c.CvmCode}",
+                            c.LegalName,
+                            c.LegalName,
+                            "BRL",
+                            "CVM Dados Abertos",
+                            true));
+                    }
+                }
+                catch
+                {
+                    // Non-fatal: keep primary search results responsive
+                }
+            }
+
+            var deduped = items
+                .DistinctBy(i => i.CanonicalId, StringComparer.OrdinalIgnoreCase)
+                .Take(max)
+                .ToArray();
+
+            return Results.Ok(new AssetSearchResponseDto(deduped.Select(i => new SearchableAssetDto(
                 i.CanonicalId,
                 i.AssetClass,
                 i.Market,
@@ -141,6 +207,8 @@ public static class PlatformEndpoints
             string? to,
             string? country,
             string? category,
+            string? source,
+            string? scope,
             int? page,
             int? pageSize,
             EconomicCalendarService service,
@@ -154,7 +222,7 @@ public static class PlatformEndpoints
                 ? today.AddDays(30)
                 : ParseIsoDate(to, "to");
 
-            var result = await service.GetEventsAsync(fromDate, toDate, country, category, page ?? 1, pageSize ?? 50, ct);
+            var result = await service.GetEventsAsync(fromDate, toDate, country, category, page ?? 1, pageSize ?? 50, ct, source, scope);
             return Results.Ok(new EconomicCalendarResponseDto(
                 result.FromDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
                 result.ToDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
@@ -236,13 +304,21 @@ public static class PlatformEndpoints
                 throw new DomainException("invalid_periodicity", "RatePeriodicity must be 'Annual' or 'Monthly'.");
             }
 
+            var timing = ContributionTiming.EndOfPeriod;
+            if (!string.IsNullOrWhiteSpace(request.ContributionTiming) &&
+                !Enum.TryParse<ContributionTiming>(request.ContributionTiming, ignoreCase: true, out timing))
+            {
+                throw new DomainException("invalid_contribution_timing", "ContributionTiming must be 'EndOfPeriod' or 'BeginningOfPeriod'.");
+            }
+
             var res = service.CalculateCompoundInterest(
                 request.InitialPrincipal,
                 request.MonthlyContribution,
                 string.IsNullOrWhiteSpace(request.Currency) ? "BRL" : request.Currency,
                 request.RatePercent,
                 periodicity,
-                request.Months);
+                request.Months,
+                timing);
 
             var minor = Iso4217Catalog.GetMinorUnits(res.FinalBalance.Currency);
             return Results.Ok(new CompoundInterestResponseDto(
@@ -471,7 +547,14 @@ public static class PlatformEndpoints
             p.AttributionText,
             p.DocumentationUrl,
             p.RateLimitSummary,
-            p.UnavailabilityReason);
+            p.UnavailabilityReason,
+            p.ConfigurationState.ToString(),
+            p.HealthStatus.ToString(),
+            p.LastAttemptAtUtc,
+            p.LastSuccessAtUtc,
+            p.LastValidObservationDate,
+            p.FreshnessState,
+            p.KnownLimitation);
 
     private static MarketAssetQuoteDto MapQuote(MarketAssetSnapshot s) =>
         new(

@@ -14,7 +14,14 @@ public sealed record ProviderGovernanceDto(
     string AttributionText,
     string DocumentationUrl,
     string RateLimitSummary,
-    string? UnavailabilityReason);
+    string? UnavailabilityReason,
+    string ConfigurationState = "Enabled",
+    string HealthStatus = "NotYetValidated",
+    DateTimeOffset? LastAttemptAtUtc = null,
+    DateTimeOffset? LastSuccessAtUtc = null,
+    string? LastValidObservationDate = null,
+    string? FreshnessState = null,
+    string? KnownLimitation = null);
 
 public sealed record ProvidersGovernanceResponseDto(IReadOnlyList<ProviderGovernanceDto> Items);
 
@@ -151,7 +158,8 @@ public sealed record CompoundInterestRequestDto(
     string Currency,
     [property: JsonConverter(typeof(FlexibleDecimalJsonConverter))] decimal RatePercent,
     string RatePeriodicity,
-    int Months);
+    int Months,
+    string? ContributionTiming = null);
 
 public sealed record CompoundInterestResponseDto(
     string Currency,

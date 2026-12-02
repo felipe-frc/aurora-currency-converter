@@ -8,7 +8,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)]
-    [ValidateSet("CoinGecko", "EIA", "BLS", "BEA")]
+    [ValidateSet("Postgres", "CoinGecko", "EIA", "BLS", "BEA")]
     [string]$Provider
 )
 

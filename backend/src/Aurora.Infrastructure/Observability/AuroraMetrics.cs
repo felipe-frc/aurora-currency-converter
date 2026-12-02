@@ -15,9 +15,11 @@ public sealed class AuroraMetrics : IFinancialTelemetry, IDisposable
     private readonly Histogram<double> _providerDurationMs;
     private readonly Counter<long> _ingestionRuns;
     private readonly Histogram<double> _ingestionDurationMs;
+    private readonly ProviderHealthTracker? _healthTracker;
 
-    public AuroraMetrics()
+    public AuroraMetrics(ProviderHealthTracker? healthTracker = null)
     {
+        _healthTracker = healthTracker;
         _cacheHits = _meter.CreateCounter<long>("aurora.cache.hits");
         _cacheMisses = _meter.CreateCounter<long>("aurora.cache.misses");
         _cacheErrors = _meter.CreateCounter<long>("aurora.cache.errors");
@@ -38,6 +40,7 @@ public sealed class AuroraMetrics : IFinancialTelemetry, IDisposable
 
     public void RecordProviderCall(string provider, string status, double durationMs)
     {
+        _healthTracker?.RecordCall(provider, status);
         _providerCalls.Add(
             1,
             new KeyValuePair<string, object?>("provider", provider),

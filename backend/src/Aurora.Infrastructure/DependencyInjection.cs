@@ -66,6 +66,7 @@ public static class DependencyInjection
             });
         }
 
+        services.AddSingleton<ProviderHealthTracker>();
         services.AddSingleton<AuroraMetrics>();
         services.AddSingleton<IFinancialTelemetry>(sp => sp.GetRequiredService<AuroraMetrics>());
         services.AddSingleton<IFinancialCache, RedisFinancialCache>();
@@ -97,6 +98,21 @@ public static class DependencyInjection
             "ecb-data",
             opts => EnsureTrailingSlash(opts.EcbDataBaseUrl));
 
+        ConfigureResilientHttpClient<IEconomicIndicatorProvider, EurostatEconomicIndicatorProvider>(
+            services,
+            "eurostat",
+            opts => EnsureTrailingSlash(opts.EurostatBaseUrl));
+
+        ConfigureResilientHttpClient<IEconomicIndicatorProvider, IbgeSidraEconomicIndicatorProvider>(
+            services,
+            "ibge-sidra",
+            opts => EnsureTrailingSlash(opts.IbgeSidraBaseUrl));
+
+        ConfigureResilientHttpClient<IEconomicIndicatorProvider, BisEconomicIndicatorProvider>(
+            services,
+            "bis-data",
+            opts => EnsureTrailingSlash(opts.BisBaseUrl));
+
         ConfigureResilientHttpClient<IEconomicIndicatorProvider, BlsEconomicIndicatorProvider>(
             services,
             "bls-v2",
@@ -112,15 +128,50 @@ public static class DependencyInjection
             "bcb-icbr",
             opts => EnsureTrailingSlash(opts.BcbSgsBaseUrl));
 
-        ConfigureResilientHttpClient<ICommodityProvider, EiaCommodityProvider>(
+        ConfigureResilientHttpClient<ICommodityProvider, WorldBankPinkSheetCommodityProvider>(
             services,
-            "eia",
-            opts => EnsureTrailingSlash(opts.Eia.BaseUrl ?? "https://api.eia.gov/v2"));
+            "world-bank-pink-sheet",
+            opts => EnsureTrailingSlash("https://thedocs.worldbank.org"));
+
+        // Isolate EIA v2 resilience circuits by endpoint group so an upstream 503 on weekly stocks
+        // can never trip the circuit breaker for WTI, Brent, or Henry Hub spot prices.
+        ConfigureNamedResilientHttpClient(
+            services,
+            EiaCommodityProvider.PetroleumSpotClientName,
+            opts => EnsureTrailingSlash(opts.Eia.BaseUrl ?? "https://api.eia.gov/v2"),
+            attemptTimeoutFloor: 15,
+            totalTimeoutFloor: 45);
+
+        ConfigureNamedResilientHttpClient(
+            services,
+            EiaCommodityProvider.NaturalGasClientName,
+            opts => EnsureTrailingSlash(opts.Eia.BaseUrl ?? "https://api.eia.gov/v2"),
+            attemptTimeoutFloor: 15,
+            totalTimeoutFloor: 45);
+
+        ConfigureNamedResilientHttpClient(
+            services,
+            EiaCommodityProvider.PetroleumStocksClientName,
+            opts => EnsureTrailingSlash(opts.Eia.BaseUrl ?? "https://api.eia.gov/v2"),
+            attemptTimeoutFloor: 15,
+            totalTimeoutFloor: 45);
+
+        services.AddScoped<EiaCommodityProvider>();
+        services.AddScoped<ICommodityProvider>(sp => sp.GetRequiredService<EiaCommodityProvider>());
 
         ConfigureResilientHttpClient<IEconomicCalendarProvider, IbgeCalendarProvider>(
             services,
             "ibge-calendar",
             opts => EnsureTrailingSlash(opts.IbgeCalendarBaseUrl));
+
+        ConfigureNamedResilientHttpClient(
+            services,
+            "international-calendar",
+            _ => "https://www.bea.gov/",
+            attemptTimeoutFloor: 15,
+            totalTimeoutFloor: 35);
+        services.AddScoped<InternationalCalendarProvider>();
+        services.AddScoped<IEconomicCalendarProvider>(sp => sp.GetRequiredService<InternationalCalendarProvider>());
 
         ConfigureResilientHttpClient<IMarketAssetProvider, CoinGeckoCryptoProvider>(
             services,
@@ -163,28 +214,84 @@ public static class DependencyInjection
     {
         var builder = services.AddHttpClient<TImplementation>(clientName, (sp, client) =>
         {
-            var opts = sp.GetRequiredService<IOptions<ProviderOptions>>().Value;
-            client.BaseAddress = new Uri(baseUrlSelector(opts), UriKind.Absolute);
-            if (clientName == "sec-edgar")
-            {
-                client.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "AuroraFX felipe-frc@users.noreply.github.com");
-            }
-            else
-            {
-                client.DefaultRequestHeaders.UserAgent.ParseAdd("AuroraFX/3.0 (+https://github.com/felipe-frc/aurora-currency-converter)");
-            }
-            client.DefaultRequestHeaders.Accept.ParseAdd("application/json");
+            ConfigureClientDefaults(sp, client, clientName, baseUrlSelector);
         });
 
+        builder.ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
+        {
+            AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate,
+        });
+
+        var attemptFloor = clientName is "sec-edgar" or "cvm-open-data" or "world-bank-pink-sheet" or "bea" or "bls-v2" or "eurostat" or "bis-data"
+            ? 20
+            : 0;
+        var totalFloor = clientName is "sec-edgar" or "cvm-open-data" or "world-bank-pink-sheet"
+            ? 60
+            : (clientName is "bea" or "bls-v2" or "eurostat" or "bis-data" ? 45 : 0);
+
+        AttachResilience(builder, clientName, attemptFloor, totalFloor);
+
+        if (typeof(TInterface) != typeof(TImplementation))
+        {
+            services.AddScoped<TInterface>(sp => sp.GetRequiredService<TImplementation>());
+        }
+    }
+
+    private static void ConfigureNamedResilientHttpClient(
+        IServiceCollection services,
+        string clientName,
+        Func<ProviderOptions, string> baseUrlSelector,
+        int attemptTimeoutFloor,
+        int totalTimeoutFloor)
+    {
+        var builder = services.AddHttpClient(clientName, (sp, client) =>
+        {
+            ConfigureClientDefaults(sp, client, clientName, baseUrlSelector);
+        });
+
+        builder.ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
+        {
+            AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate,
+        });
+
+        AttachResilience(builder, clientName, attemptTimeoutFloor, totalTimeoutFloor);
+    }
+
+    private static void ConfigureClientDefaults(
+        IServiceProvider sp,
+        HttpClient client,
+        string clientName,
+        Func<ProviderOptions, string> baseUrlSelector)
+    {
+        var opts = sp.GetRequiredService<IOptions<ProviderOptions>>().Value;
+        client.BaseAddress = new Uri(baseUrlSelector(opts), UriKind.Absolute);
+        if (clientName == "sec-edgar")
+        {
+            client.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", opts.SecEdgarUserAgent);
+            client.DefaultRequestHeaders.TryAddWithoutValidation("Accept-Encoding", "gzip, deflate");
+        }
+        else
+        {
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("AuroraFX/3.0 (+https://github.com/felipe-frc/aurora-currency-converter)");
+        }
+
+        if (clientName is not ("world-bank-pink-sheet" or "cvm-open-data" or "international-calendar"))
+        {
+            client.DefaultRequestHeaders.Accept.ParseAdd("application/json");
+        }
+    }
+
+    private static void AttachResilience(
+        IHttpClientBuilder builder,
+        string clientName,
+        int attemptTimeoutFloor,
+        int totalTimeoutFloor)
+    {
         builder.AddResilienceHandler($"{clientName}-resilience", (pipeline, context) =>
         {
             var opts = context.ServiceProvider.GetRequiredService<IOptions<ProviderOptions>>().Value;
-            var attemptTimeout = clientName is "sec-edgar" or "cvm-open-data"
-                ? Math.Max(opts.AttemptTimeoutSeconds, 20)
-                : opts.AttemptTimeoutSeconds;
-            var totalTimeout = clientName is "sec-edgar" or "cvm-open-data"
-                ? Math.Max(opts.TotalTimeoutSeconds, 35)
-                : opts.TotalTimeoutSeconds;
+            var attemptTimeout = Math.Max(opts.AttemptTimeoutSeconds, attemptTimeoutFloor);
+            var totalTimeout = Math.Max(opts.TotalTimeoutSeconds, totalTimeoutFloor);
 
             pipeline.AddConcurrencyLimiter(new ConcurrencyLimiterOptions
             {
@@ -200,7 +307,7 @@ public static class DependencyInjection
                 MaxRetryAttempts = 2,
                 BackoffType = DelayBackoffType.Exponential,
                 UseJitter = true,
-                Delay = TimeSpan.FromMilliseconds(350),
+                Delay = TimeSpan.FromMilliseconds(450),
                 ShouldRetryAfterHeader = true,
                 ShouldHandle = static args => ValueTask.FromResult(
                     args.Outcome.Exception is HttpRequestException ||
@@ -215,18 +322,13 @@ public static class DependencyInjection
             pipeline.AddCircuitBreaker(new HttpCircuitBreakerStrategyOptions
             {
                 SamplingDuration = TimeSpan.FromSeconds(30),
-                FailureRatio = 0.5,
-                MinimumThroughput = 10,
-                BreakDuration = TimeSpan.FromSeconds(30),
+                FailureRatio = 0.6,
+                MinimumThroughput = 8,
+                BreakDuration = TimeSpan.FromSeconds(20),
             });
 
             pipeline.AddTimeout(TimeSpan.FromSeconds(attemptTimeout));
         });
-
-        if (typeof(TInterface) != typeof(TImplementation))
-        {
-            services.AddScoped<TInterface>(sp => sp.GetRequiredService<TImplementation>());
-        }
     }
 
     private static string EnsureTrailingSlash(string url) =>

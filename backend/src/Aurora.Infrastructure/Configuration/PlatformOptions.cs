@@ -61,7 +61,19 @@ public sealed class ProviderOptions : IValidatableObject
     public string SecEdgarBaseUrl { get; set; } = "https://data.sec.gov";
 
     [Required]
+    public string SecEdgarUserAgent { get; set; } = "AuroraFX Research contact@aurorafx.org";
+
+    [Required]
     public string CvmOpenDataBaseUrl { get; set; } = "https://dados.cvm.gov.br";
+
+    [Required]
+    public string EurostatBaseUrl { get; set; } = "https://ec.europa.eu/eurostat/api/dissemination/statistics/1.0/data";
+
+    [Required]
+    public string IbgeSidraBaseUrl { get; set; } = "https://apisidra.ibge.gov.br";
+
+    [Required]
+    public string BisBaseUrl { get; set; } = "https://stats.bis.org/api/v2/data/dataflow/BIS/WS_CBPOL/1.0";
 
     public GatedProviderSettings CoinGecko { get; set; } = new()
     {
@@ -123,6 +135,9 @@ public sealed class ProviderOptions : IValidatableObject
             (nameof(EcbDataBaseUrl), EcbDataBaseUrl),
             (nameof(SecEdgarBaseUrl), SecEdgarBaseUrl),
             (nameof(CvmOpenDataBaseUrl), CvmOpenDataBaseUrl),
+            (nameof(EurostatBaseUrl), EurostatBaseUrl),
+            (nameof(IbgeSidraBaseUrl), IbgeSidraBaseUrl),
+            (nameof(BisBaseUrl), BisBaseUrl),
             ("CoinGecko.BaseUrl", CoinGecko.BaseUrl),
             ("Brapi.BaseUrl", Brapi.BaseUrl),
             ("AlphaVantage.BaseUrl", AlphaVantage.BaseUrl),
