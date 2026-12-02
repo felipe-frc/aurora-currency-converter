@@ -27,7 +27,7 @@ Plataforma full stack de inteligência financeira em evolução incremental a pa
 
 📂 **Repositório:** [github.com/felipe-frc/aurora-currency-converter](https://github.com/felipe-frc/aurora-currency-converter)
 
-📐 **Documentação Arquitetural:** [Visão Geral (C4)](./docs/architecture/overview.md) · [Contratos `/api/v1`](./docs/architecture/api-contracts.md) · [Catálogo de Provedores](./docs/architecture/data-providers.md) · [ADRs](./docs/adr/)
+📐 **Documentação Arquitetural:** [Visão Geral (C4)](./docs/architecture/overview.md) · [Contratos `/api/v1`](./docs/architecture/api-contracts.md) · [Catálogo de Provedores](./docs/architecture/data-providers.md) · [Matriz de Validação Financeira](./docs/architecture/financial-validation-matrix.md) · [ADRs](./docs/adr/)
 
 ---
 
@@ -35,12 +35,12 @@ Plataforma full stack de inteligência financeira em evolução incremental a pa
 
 | Categoria | Estado | Detalhes |
 | :--- | :---: | :--- |
-| **Conversor de moedas, tema claro/escuro, i18n (`pt-BR`/`en-US`), favoritos e histórico local** | **Implementado** | Front-end React 19 publicado na Vercel com suporte a `minorUnits` ISO 4217 (`JPY = 0`), validação finita/limites e contrato `/api/v1/convert` via `VITE_PLATFORM_API_URL` |
-| **Monólito Modular `.NET 10 LTS` (`Domain`, `Application`, `Infrastructure`, `Api`)** | **Implementado (Local / CI)** | Engine financeira `decimal` 128-bit (direta, inversa, cruzada via pivô e lote até 25 itens), modelo unificado de ativos, `CompoundInterestCalculator`, RFC 9457 `ProblemDetails`, rate limiting, CORS, OpenAPI e OpenTelemetry |
-| **Fontes institucionais oficiais sem chave (Frankfurter v2, BCB PTAX, BCB SGS)** | **Implementado (Local / CI)** | Cotações de câmbio, séries históricas FX e 5 indicadores macroeconômicos brasileiros (Selic Meta, Selic Diária, IPCA, CDI, IGP-M) com atribuição ODbL |
-| **Persistência PostgreSQL + Cache Redis + Docker Compose** | **Implementado (Local / CI)** | EF Core 10 com migration `InitialCreate`, upserts idempotentes, lease via advisory lock, cache Redis com single-flight e degradação graciosa, containers não-root isolados |
-| **Portal financeiro completo (UI de gráficos históricos, comparador de ativos, simuladores, observabilidade avançada e deploy do back-end em nuvem)** | **Planejado** | Previsto para as Etapas 03, 04 e 05 do roadmap |
-| **Criptomoedas (CoinGecko), Ações/Índices B3 (brapi), Ações internacionais e Commodities** | **Condicionado a provedores externos** | Contratos de domínio preparados; endpoints não publicados até provisionamento de chaves/licenças autorizadas (sem dados simulados em produção) |
+| **Portal Financeiro Full Stack (12 módulos em React 19 + TypeScript + `pt-BR`/`en-US` + Tema Claro/Escuro)** | **Implementado (Etapa 03 — Local / CI)** | Visão Geral, Câmbio (FX Studio + lote + histórico + CSV), Macroeconomia (32 séries), Commodities (18 séries), Calendário Internacional (6 fontes oficiais), 6 Calculadoras Decimais, Mercados (Ações BR/CVM DFP, Ações Globais/SEC EDGAR, Índices, Cripto/CoinGecko), Favoritos Locais, Busca Global e Governança de Fontes |
+| **Monólito Modular `.NET 10 LTS` (`Domain`, `Application`, `Infrastructure`, `Api`)** | **Implementado (Local / CI)** | Engine financeira `decimal` 128-bit (direta, inversa, cruzada via pivô, lote até 25 itens e 6 calculadoras financeiras), modelo unificado de ativos (`AssetIdentifier`), RFC 9457 `ProblemDetails`, rate limiting, CORS, OpenAPI, OpenTelemetry e rastreamento real de saúde operacional por provedor |
+| **Fontes Institucionais Oficiais e Gratuitas Autorizadas** | **Implementado (Local / CI)** | Sem chave: **Frankfurter v2 (ECB)**, **BCB (PTAX, SGS, IC-Br, Copom)**, **IBGE (SIDRA 5932 + Calendário)**, **ECB Data Portal**, **Eurostat (EA21)**, **BIS**, **World Bank (Open Data + Pink Sheet)**, **CVM Dados Abertos (Cadastro + DFP/ITR)**, **SEC EDGAR (XBRL)**, **Fed FOMC**. Com chave gratuita via secret store local DPAPI: **EIA v2**, **BLS v2**, **BEA NIPA**, **CoinGecko Demo** (cache efêmero Redis sem persistência em BD) |
+| **Persistência PostgreSQL + Cache Redis + Docker Compose + Secret Store DPAPI** | **Implementado (Local / CI)** | EF Core 10 com 3 migrations versionadas (`InitialCreate`, `AddPlatformIntelligenceTables`, `NormalizeFinancialUnitsAndScales`), upserts idempotentes, cache Redis com single-flight, containers não-root isolados e scripts `Save-AuroraSecret.ps1` / `Start-AuroraLocal.ps1` (Windows DPAPI fora do repositório) |
+| **Cotações REST próprias de Ações B3 / Globais / Índices Oficiais** | **Restrito por licença comercial** | `brapi.dev`, `Alpha Vantage` e feeds oficiais de bolsa permanecem marcados como `LicenseRestricted` sem violação de termos; exibição pública no front-end via widgets oficiais TradingView *(display-only)* + fundamentos oficiais CVM/SEC |
+| **Observabilidade avançada, testes de carga (`k6`) e deploy em nuvem do back-end** | **Planejado** | Previsto para as Etapas 04 e 05 do roadmap (front-end atual na Vercel opera em modo transicional) |
 
 ---
 
@@ -179,8 +179,8 @@ Este projeto foi desenvolvido com o objetivo de praticar e demonstrar conhecimen
 | **Back-end**                   | ASP.NET Core 10 LTS (Monólito Modular: Domain, Application, Infra, API) |
 | **Persistência e Cache**       | PostgreSQL 17 (EF Core 10 / Npgsql) e Redis 7 (`StackExchange.Redis`) |
 | **Resiliência e Observabilidade** | `Microsoft.Extensions.Http.Resilience` (Polly v8), OpenTelemetry, RFC 9457 |
-| **Fontes Oficiais Integradas** | Frankfurter API v2 (ECB), BCB (PTAX, SGS & IC-Br / ODbL), World Bank API v2 (CC BY 4.0), IBGE Serviço de Dados (Calendário Oficial) |
-| **Provedores Condicionados (Feature Flags)** | CoinGecko (chave Demo), EIA v2 (chave gratuita), brapi.dev / Alpha Vantage / Índices (restrições comerciais de redistribuição) |
+| **Fontes Oficiais Integradas** | Frankfurter v2 (ECB), BCB (PTAX, SGS, IC-Br, Copom), IBGE (SIDRA + Calendário), ECB Data Portal, Eurostat, BIS, World Bank (Open Data + Pink Sheet), CVM (Cadastro + DFP/ITR), SEC EDGAR, Fed FOMC |
+| **Provedores Gratuitos com Chave / Restritos** | Chave gratuita via DPAPI/env: EIA v2, BLS v2, BEA NIPA, CoinGecko Demo (cache efêmero Redis) · Restritos comercialmente: brapi.dev, Alpha Vantage, Índices REST |
 | **Infraestrutura Local**       | Docker Compose (`postgres`, `redis`, `migrator`, `api`, `frontend`)   |
 | **Testes Front-end**           | Vitest + Testing Library (`jsdom`, V8 Coverage) e Playwright (Chromium) |
 | **Testes Back-end**            | xUnit, FsCheck (propriedades matemáticas), NetArchTest e Testcontainers |
@@ -645,13 +645,29 @@ O deploy na Vercel é atualizado automaticamente a cada alteração enviada para
 
 ---
 
-### Execução Full Stack Local (Docker Compose)
+### Execução Full Stack Local (Docker Compose & Secret Store DPAPI)
 
 Para subir toda a plataforma localmente (PostgreSQL 17, Redis 7, migrations automáticas, API `.NET 10` em `http://localhost:8080` e Front-end integrado em `http://localhost:3000`):
 
+No **Windows (recomendado — credenciais cifradas com Windows DPAPI fora do repositório em `%LOCALAPPDATA%\AuroraFX\Secrets`)**:
+
+```powershell
+# Opcional: armazene credenciais locais cifradas via DPAPI (Postgres, CoinGecko, EIA, BLS, BEA)
+.\scripts\Save-AuroraSecret.ps1 -Provider Postgres
+.\scripts\Save-AuroraSecret.ps1 -Provider EIA
+.\scripts\Save-AuroraSecret.ps1 -Provider BLS
+.\scripts\Save-AuroraSecret.ps1 -Provider BEA
+.\scripts\Save-AuroraSecret.ps1 -Provider CoinGecko
+
+# Inicialize a stack completa sem gravar segredos em disco no repositório
+.\scripts\Start-AuroraLocal.ps1 -Build
+```
+
+Em **Linux / macOS**:
+
 ```bash
 cp .env.compose.example .env
-# Defina AURORA_DB_PASSWORD no arquivo .env (nunca versione credenciais)
+# Defina AURORA_DB_PASSWORD (e chaves opcionais EIA/BLS/BEA/CoinGecko) no arquivo .env — nunca versione credenciais
 docker compose up --build
 ```
 
@@ -659,6 +675,14 @@ Para executar a suíte completa de testes do back-end (requer `.NET 10 SDK` e Do
 
 ```bash
 dotnet test backend/AuroraFx.sln --configuration Release
+```
+
+Para executar a homologação E2E ao vivo contra a stack Docker local (`http://localhost:3000`):
+
+```powershell
+cd frontend
+$env:PLAYWRIGHT_BASE_URL="http://localhost:3000"
+npx playwright test e2e/live-portal.spec.ts
 ```
 
 ---
@@ -670,7 +694,7 @@ dotnet test backend/AuroraFx.sln --configuration Release
 | **Etapa 00** | Auditoria técnica integral, baseline de qualidade, segurança e análise financeira | **Concluída** |
 | **Etapa 01** | Fundação de repositório, Node 24 LTS, type-check efetivo, CI endurecido, Gitleaks, CodeQL, Dependabot e governança (PR #1) | **Concluída** |
 | **Etapa 02** | Monorepo full stack, Monólito Modular `.NET 10`, engine decimal, PostgreSQL, Redis, Frankfurter v2 + BCB PTAX/SGS, `/api/v1`, Docker Compose, Testcontainers e documentação C4/ADRs (PR #8) | **Concluída (`v3.0.0-alpha.1`)** |
-| **Etapa 03** | Expansão do portal financeiro público (UI de séries históricas, indicadores econômicos, comparadores, simuladores e fontes adicionais autorizadas) | **Planejada** |
+| **Etapa 03** | Portal financeiro público completo (32 indicadores macro, 18 commodities, calendário internacional de 6 fontes, 6 calculadoras decimais, CVM DFP/ITR, SEC EDGAR, CoinGecko efêmero, governança operacional e homologação E2E real — PR #24) | **Em revisão (PR #24 — candidata a `v3.0.0-beta.1`)** |
 | **Etapa 04** | Observabilidade avançada, testes de carga (`k6`), otimização de performance e hardening operacional | **Planejada** |
 | **Etapa 05** | Deploy de produção do back-end em nuvem, fechamento de documentação final e lançamento estável `v3.0.0` | **Planejada** |
 
