@@ -81,7 +81,7 @@ describe("Portal components and pages", () => {
     expect(screen.getByText(/Licença comercial necessária/i)).toBeInTheDocument();
     expect(screen.getByText(/BCB\/SGS/)).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "Retry" }));
+    await user.click(screen.getByRole("button", { name: "Tentar novamente" }));
     expect(retry).toHaveBeenCalledTimes(1);
 
     await user.click(screen.getByRole("button", { name: "Favoritar USD" }));
@@ -121,7 +121,7 @@ describe("Portal components and pages", () => {
     expect(screen.getByText("Câmbio e Conversão Monetária")).toBeInTheDocument();
     expect(screen.getByText("Economia e Indicadores Macroeconômicos")).toBeInTheDocument();
     expect(screen.getByText("Commodities e Índices de Referência")).toBeInTheDocument();
-    expect(screen.getByText("Calendário Econômico Oficial")).toBeInTheDocument();
+    expect(screen.getByText("Calendário Econômico Internacional")).toBeInTheDocument();
     expect(screen.getByText("Calculadoras e Simuladores Financeiros")).toBeInTheDocument();
     expect(screen.getByText("Mercados e Ativos")).toBeInTheDocument();
     expect(screen.getByText("Meus Favoritos Locais")).toBeInTheDocument();
@@ -159,7 +159,7 @@ describe("Portal components and pages", () => {
     await user.clear(searchInput);
 
     expect(screen.getByText("USD/BRL")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Remove USD/BRL" }));
+    await user.click(screen.getByRole("button", { name: "Remover USD/BRL" }));
     expect(screen.queryByText("USD/BRL")).not.toBeInTheDocument();
     window.localStorage.clear();
   });

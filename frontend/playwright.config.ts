@@ -1,15 +1,17 @@
 import { defineConfig, devices } from "@playwright/test";
 
+const liveBaseUrl = process.env.PLAYWRIGHT_BASE_URL;
+
 export default defineConfig({
   testDir: "./e2e",
 
-  fullyParallel: true,
+  fullyParallel: !liveBaseUrl,
 
   forbidOnly: !!process.env.CI,
 
   retries: process.env.CI ? 2 : 0,
 
-  workers: process.env.CI ? 1 : undefined,
+  workers: liveBaseUrl ? 1 : process.env.CI ? 1 : undefined,
 
   reporter: [
     ["list"],
@@ -17,18 +19,22 @@ export default defineConfig({
   ],
 
   use: {
-    baseURL: "http://127.0.0.1:4173",
+    baseURL: liveBaseUrl ?? "http://127.0.0.1:4173",
     trace: "on-first-retry",
     screenshot: "only-on-failure",
     video: "retain-on-failure",
   },
 
-  webServer: {
-    command: "npm run preview -- --host 127.0.0.1 --port 4173",
-    url: "http://127.0.0.1:4173",
-    reuseExistingServer: !process.env.CI,
-    timeout: 120_000,
-  },
+  ...(liveBaseUrl
+    ? {}
+    : {
+        webServer: {
+          command: "npm run preview -- --host 127.0.0.1 --port 4173",
+          url: "http://127.0.0.1:4173",
+          reuseExistingServer: !process.env.CI,
+          timeout: 120_000,
+        },
+      }),
 
   projects: [
     {

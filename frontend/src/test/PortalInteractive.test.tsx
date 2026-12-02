@@ -17,13 +17,14 @@ import MarketsPage from "@/pages/MarketsPage";
 import OverviewPage from "@/pages/OverviewPage";
 import SourcesPage from "@/pages/SourcesPage";
 
-function wrap(ui: React.ReactNode, path = "/") {
+function wrap(ui: React.ReactNode, path = "/", lang: "pt-BR" | "en-US" = "pt-BR") {
+  window.localStorage.clear();
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const { hook } = memoryLocation({ path });
   return render(
     <QueryClientProvider client={client}>
       <ThemeProvider defaultTheme="dark">
-        <LanguageProvider defaultLanguage="pt-BR">
+        <LanguageProvider defaultLanguage={lang}>
           <Router hook={hook}>{ui}</Router>
         </LanguageProvider>
       </ThemeProvider>
@@ -109,8 +110,8 @@ describe("Portal interactive backend-connected flows", () => {
         canonicalId: "CMDTY:BR:ICBR_TOTAL",
         names: { "pt-BR": "IC-Br Total", "en-US": "IC-Br Total" },
         category: "Composite",
-        unit: "Index",
-        currency: "BRL",
+        unit: "pts (Base Dez/2005=100, cesta em BRL)",
+        currency: "INDEX",
         priceType: "ReferenceIndex",
         frequency: "monthly",
         value: "460.62",
@@ -125,8 +126,8 @@ describe("Portal interactive backend-connected flows", () => {
       canonicalId: "CMDTY:BR:ICBR_TOTAL",
       names: { "pt-BR": "IC-Br Total", "en-US": "IC-Br Total" },
       category: "Composite",
-      unit: "Index",
-      currency: "BRL",
+      unit: "pts (Base Dez/2005=100, cesta em BRL)",
+      currency: "INDEX",
       priceType: "ReferenceIndex",
       frequency: "monthly",
       provider: "BCB/SGS IC-Br",
@@ -185,8 +186,41 @@ describe("Portal interactive backend-connected flows", () => {
         registrationCategory: "Categoria A",
         sourceUrl: "https://www.rad.cvm.gov.br",
         attribution: "CVM",
+        tradingMarkets: "BOLSA, BALCÃO ORGANIZADO",
       },
     ]);
+    vi.spyOn(platformApiModule.platformApi, "getBrFundamentals").mockResolvedValue({
+      cvmCode: "9512",
+      cnpj: "33.000.167/0001-01",
+      legalName: "PETROLEO BRASILEIRO S.A. PETROBRAS",
+      sector: "Petróleo e Gás",
+      tradingMarkets: "BOLSA, BALCÃO ORGANIZADO",
+      registrationCategory: "Categoria A",
+      fetchedAtUtc: "2026-10-01T12:00:00Z",
+      provider: "CVM Dados Abertos",
+      attribution: "CVM",
+      sourceUrl: "https://www.rad.cvm.gov.br",
+      methodologyNote: "DFP/ITR CVM",
+      periods: [
+        {
+          referenceDate: "2025-12-31",
+          documentType: "DFP",
+          statementScope: "Consolidado",
+          version: 1,
+          currency: "BRL",
+          originalScale: "MIL",
+          revenue: 497549000000,
+          operatingIncome: 145628000000,
+          netIncome: 85000000000,
+          totalAssets: 1223389000000,
+          totalLiabilities: 750000000000,
+          shareholdersEquity: 473389000000,
+          netMarginPercent: 17.08,
+          roePercent: 17.96,
+          debtToAssetsPercent: 61.31,
+        },
+      ],
+    });
     vi.spyOn(platformApiModule.platformApi, "getUsFundamentals").mockResolvedValue({
       symbol: "AAPL",
       cik: "0000320193",
@@ -260,12 +294,12 @@ describe("Portal interactive backend-connected flows", () => {
     const r5 = wrap(<FxStudioPage />);
     const batchBtn = screen.getByRole("button", { name: /Converter para Cesta/i });
     await user.click(batchBtn);
-    expect(await screen.findByText("5562.60 BRL")).toBeInTheDocument();
+    expect(await screen.findByText(/R\$\s*5\.562,60/)).toBeInTheDocument();
     r5.unmount();
 
     const r6 = wrap(<MarketsPage />, "/markets/br-equities");
-    expect(await screen.findByText(/Licença comercial necessária/i)).toBeInTheDocument();
-    expect(await screen.findByText(/PETROLEO BRASILEIRO/i)).toBeInTheDocument();
+    expect((await screen.findAllByText(/PETROLEO BRASILEIRO/i)).length).toBeGreaterThan(0);
+    expect(await screen.findByText(/R\$\s*497,55 bi/)).toBeInTheDocument();
     r6.unmount();
 
     const r6b = wrap(<MarketsPage />, "/markets/global-equities");
@@ -391,28 +425,264 @@ describe("Portal interactive backend-connected flows", () => {
     wrap(<CalculatorsPage />);
 
     await user.click(screen.getByRole("button", { name: "Calcular" }));
-    expect(await screen.findByText("25800.00 BRL")).toBeInTheDocument();
+    expect((await screen.findAllByText(/R\$\s*25\.800,00/)).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Meses decorridos/i).length).toBeGreaterThan(0);
 
     await user.click(screen.getByRole("tab", { name: /Renda Fixa/i }));
     await user.click(screen.getByRole("button", { name: "Calcular" }));
-    expect(await screen.findByText("12331.09 BRL")).toBeInTheDocument();
+    expect(await screen.findByText(/R\$\s*12\.331,09/)).toBeInTheDocument();
 
     await user.click(screen.getByRole("tab", { name: /Comparar Cenários/i }));
     await user.click(screen.getByRole("button", { name: "Calcular" }));
-    expect((await screen.findAllByText("25054.10")).length).toBeGreaterThan(0);
+    expect((await screen.findAllByText(/R\$\s*25\.054,10/)).length).toBeGreaterThan(0);
 
     await user.click(screen.getByRole("tab", { name: /Inflação/i }));
     await user.click(screen.getByRole("button", { name: "Calcular" }));
-    expect(await screen.findByText("1120.45 BRL")).toBeInTheDocument();
+    expect(await screen.findByText(/R\$\s*1\.120,45/)).toBeInTheDocument();
 
     await user.click(screen.getByRole("tab", { name: /Rentabilidade Real/i }));
     await user.click(screen.getByRole("button", { name: "Calcular" }));
-    expect(await screen.findByText("8.6124%")).toBeInTheDocument();
+    expect(await screen.findByText("8,61%")).toBeInTheDocument();
 
     await user.click(screen.getByRole("tab", { name: /Compras Internacionais/i }));
     await user.click(screen.getByRole("button", { name: "Calcular" }));
     await waitFor(() => {
-      expect(screen.getByText("1495.16 BRL")).toBeInTheDocument();
+      expect(screen.getByText(/R\$\s*1\.495,16/)).toBeInTheDocument();
     });
   });
+
+  it("exercises Markets (crypto search/sort/history/favorites, indices regional tabs, global ticker switch, BR search) and Sources health states", async () => {
+    const user = userEvent.setup();
+
+    vi.spyOn(platformApiModule.platformApi, "getMarketCategory").mockImplementation(async (cat) => {
+      if (cat === "crypto") {
+        return {
+          category: "crypto",
+          isAvailable: true,
+          unavailabilityReason: null,
+          provider: {
+            slug: "coingecko",
+            displayName: "CoinGecko Demo API",
+            category: "crypto",
+            operationalState: "Active",
+            configurationState: "Enabled",
+            healthStatus: "Operational",
+            requiresApiKey: true,
+            allowsPublicDisplay: true,
+            allowsRedistribution: false,
+            licenseSummary: "CoinGecko Demo",
+            attributionText: "Data provided by CoinGecko (https://www.coingecko.com/en/api)",
+            documentationUrl: "https://docs.coingecko.com",
+            rateLimitSummary: "100 req/min",
+          },
+          items: [
+            {
+              canonicalId: "CRYPTO:GLOBAL:BTC",
+              assetClass: "Cryptocurrency",
+              market: "GLOBAL",
+              symbol: "BTC",
+              name: "Bitcoin",
+              category: "crypto",
+              tradingCurrency: "USD",
+              price: "59085.00",
+              change: "-800.00",
+              changePercent: "-1.38",
+              volume: "24530000000",
+              marketCap: "1190000000000",
+              quoteTimestamp: "2026-12-02T20:00:00Z",
+              ingestedAtUtc: "2026-12-02T20:01:00Z",
+              granularity: "intraday",
+              validityState: "delayed",
+              provider: "CoinGecko",
+              attribution: "Data provided by CoinGecko",
+            },
+            {
+              canonicalId: "CRYPTO:GLOBAL:ETH",
+              assetClass: "Cryptocurrency",
+              market: "GLOBAL",
+              symbol: "ETH",
+              name: "Ethereum",
+              category: "crypto",
+              tradingCurrency: "USD",
+              price: "1654.19",
+              change: "12.50",
+              changePercent: "0.76",
+              volume: "8200000000",
+              marketCap: "202130000000",
+              quoteTimestamp: "2026-12-02T20:00:00Z",
+              ingestedAtUtc: "2026-12-02T20:01:00Z",
+              granularity: "intraday",
+              validityState: "delayed",
+              provider: "CoinGecko",
+              attribution: "Data provided by CoinGecko",
+            },
+          ],
+        };
+      }
+      return {
+        category: cat,
+        isAvailable: false,
+        unavailabilityReason: "Licença necessária",
+        provider: null,
+        items: [],
+      };
+    });
+
+    vi.spyOn(platformApiModule.platformApi, "getMarketAssetDetail").mockResolvedValue({
+      canonicalId: "CRYPTO:GLOBAL:BTC",
+      isAvailable: true,
+      unavailabilityReason: null,
+      provider: null,
+      quote: null,
+      history: [
+        { timestamp: "2026-11-30T00:00:00Z", open: "58000", high: "59500", low: "57500", close: "59000", provider: "CoinGecko" },
+        { timestamp: "2026-12-01T00:00:00Z", open: "59000", high: "60000", low: "58500", close: "59085", provider: "CoinGecko" },
+      ],
+    });
+
+    // Crypto view: sort, filter, click row for history, favorite toggle
+    const rCrypto = wrap(<MarketsPage />, "/markets/crypto");
+    expect(await screen.findByText("Bitcoin")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Preço/i }));
+    await user.click(screen.getByRole("button", { name: /24h %/i }));
+    await user.click(screen.getByRole("button", { name: /Volume 24h/i }));
+    await user.click(screen.getByRole("button", { name: /Capitalização/i }));
+    await user.click(screen.getByRole("button", { name: /Favoritar BTC/i }));
+    const cryptoSearch = screen.getByRole("searchbox");
+    await user.type(cryptoSearch, "Eth");
+    expect(screen.getByText("Ethereum")).toBeInTheDocument();
+    rCrypto.unmount();
+
+    // Indices view: verify honest TradingView CFD/index disclosure banner
+    const rIdx = wrap(<MarketsPage />, "/markets/indices");
+    expect(screen.getByText(/FOREXCOM/i)).toBeInTheDocument();
+    rIdx.unmount();
+
+    // Global equities: switch ticker & EN-US rendering
+    const rGlobal = wrap(<MarketsPage />, "/markets/global-equities", "en-US");
+    expect(await screen.findByText(/Apple Inc\./i)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "MSFT" }));
+    rGlobal.unmount();
+
+    // BR equities: search input & select company
+    const rBr = wrap(<MarketsPage />, "/markets/br-equities", "en-US");
+    const petroMatches = await screen.findAllByText(/PETROLEO BRASILEIRO/i);
+    expect(petroMatches.length).toBeGreaterThan(0);
+    await user.click(petroMatches[0]);
+    rBr.unmount();
+
+    // Sources page: all health & config states
+    vi.spyOn(platformApiModule.platformApi, "getProviders").mockResolvedValue([
+      {
+        slug: "eia",
+        displayName: "EIA Open Data v2",
+        category: "commodities",
+        operationalState: "Active",
+        configurationState: "Enabled",
+        healthStatus: "Operational",
+        lastSuccessAtUtc: "2026-12-02T20:00:00Z",
+        lastValidObservationDate: "2026-12-01",
+        requiresApiKey: true,
+        allowsPublicDisplay: true,
+        allowsRedistribution: true,
+        licenseSummary: "Public Domain",
+        attributionText: "EIA",
+        documentationUrl: "https://www.eia.gov/opendata/",
+        rateLimitSummary: "API key",
+      },
+      {
+        slug: "eurostat",
+        displayName: "Eurostat",
+        category: "economics",
+        operationalState: "Active",
+        configurationState: "Enabled",
+        healthStatus: "PartiallyOperational",
+        requiresApiKey: false,
+        allowsPublicDisplay: true,
+        allowsRedistribution: true,
+        licenseSummary: "CC BY 4.0",
+        attributionText: "Eurostat",
+        documentationUrl: "https://ec.europa.eu/eurostat",
+        rateLimitSummary: "Open",
+      },
+      {
+        slug: "stale-prov",
+        displayName: "Stale Provider",
+        category: "economics",
+        operationalState: "Active",
+        configurationState: "Enabled",
+        healthStatus: "StaleData",
+        requiresApiKey: false,
+        allowsPublicDisplay: true,
+        allowsRedistribution: true,
+        licenseSummary: "Open",
+        attributionText: "Stale",
+        documentationUrl: "https://example.com",
+        rateLimitSummary: "Open",
+      },
+      {
+        slug: "down-prov",
+        displayName: "Down Provider",
+        category: "economics",
+        operationalState: "CredentialRequired",
+        configurationState: "CredentialRequired",
+        healthStatus: "TemporarilyUnavailable",
+        unavailabilityReason: "Key missing",
+        knownLimitation: "Needs free key",
+        requiresApiKey: true,
+        allowsPublicDisplay: false,
+        allowsRedistribution: false,
+        licenseSummary: "Restricted",
+        attributionText: "Down",
+        documentationUrl: "https://example.com",
+        rateLimitSummary: "Limited",
+      },
+      {
+        slug: "brapi",
+        displayName: "brapi.dev",
+        category: "br-equities",
+        operationalState: "LicenseRestricted",
+        configurationState: "LicenseRestricted",
+        healthStatus: "NotYetValidated",
+        unavailabilityReason: "Commercial license required",
+        requiresApiKey: true,
+        allowsPublicDisplay: false,
+        allowsRedistribution: false,
+        licenseSummary: "Commercial",
+        attributionText: "brapi",
+        documentationUrl: "https://brapi.dev",
+        rateLimitSummary: "Limited",
+      },
+    ]);
+    const rSources = wrap(<SourcesPage />, "/sources", "pt-BR");
+    expect((await screen.findAllByText("EIA Open Data v2")).length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Eurostat").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("brapi.dev").length).toBeGreaterThan(0);
+    rSources.unmount();
+
+    // Economics, Commodities, Calendar, FxStudio filters & controls in EN-US
+    const rEcon = wrap(<EconomicsPage />, "/economics", "en-US");
+    expect((await screen.findAllByText("Selic Target Rate")).length).toBeGreaterThan(0);
+    await user.click(screen.getByRole("button", { name: "BR" }));
+    await user.click(screen.getByRole("button", { name: /Favorite Selic Target Rate/i }));
+    rEcon.unmount();
+
+    const rCmd = wrap(<CommoditiesPage />, "/commodities", "en-US");
+    expect((await screen.findAllByText("IC-Br Total")).length).toBeGreaterThan(0);
+    await user.click(screen.getByRole("button", { name: /Composite/i }));
+    await user.click(screen.getByRole("button", { name: /Favorite IC-Br Total/i }));
+    rCmd.unmount();
+
+    const rCal = wrap(<CalendarPage />, "/calendar", "en-US");
+    expect((await screen.findAllByText("IPCA Mensal")).length).toBeGreaterThan(0);
+    await user.selectOptions(screen.getByLabelText(/Country/i), "BR");
+    await user.selectOptions(screen.getByLabelText(/Time zone/i), "UTC");
+    rCal.unmount();
+
+    const rFx = wrap(<FxStudioPage />, "/fx", "en-US");
+    await user.click(screen.getByRole("button", { name: "30D" }));
+    await user.click(screen.getByRole("button", { name: "90D" }));
+    await user.click(screen.getByRole("button", { name: "365D" }));
+    rFx.unmount();
+  }, 25_000);
 });
