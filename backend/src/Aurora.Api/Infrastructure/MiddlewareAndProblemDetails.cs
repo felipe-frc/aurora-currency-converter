@@ -62,11 +62,6 @@ public sealed class CorrelationAndSecurityMiddleware
 
 public static class LogSanitizer
 {
-    private static readonly HashSet<string> KnownHttpMethods = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS",
-    };
-
     public static string Sanitize(string? input)
     {
         if (string.IsNullOrEmpty(input))
@@ -84,12 +79,22 @@ public static class LogSanitizer
 
     public static string SanitizeHttpMethod(string? method)
     {
-        if (!string.IsNullOrWhiteSpace(method) && KnownHttpMethods.Contains(method))
+        if (string.IsNullOrWhiteSpace(method))
         {
-            return method.ToUpperInvariant();
+            return "OTHER";
         }
 
-        return "OTHER";
+        return method.Trim().ToUpperInvariant() switch
+        {
+            "GET" => "GET",
+            "POST" => "POST",
+            "PUT" => "PUT",
+            "PATCH" => "PATCH",
+            "DELETE" => "DELETE",
+            "HEAD" => "HEAD",
+            "OPTIONS" => "OPTIONS",
+            _ => "OTHER",
+        };
     }
 }
 
