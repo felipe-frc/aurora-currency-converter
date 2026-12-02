@@ -1,0 +1,74 @@
+name: CI (Back-end & Containers)
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  backend:
+    name: Validate Back-end
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Setup .NET 10 SDK
+        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+        with:
+          dotnet-version: "10.0.x"
+          cache: true
+          cache-dependency-path: backend/**/*.csproj
+
+      - name: Restore NuGet dependencies
+        run: dotnet restore backend/AuroraFx.sln
+
+      - name: Build solution
+        run: dotnet build backend/AuroraFx.sln --no-restore --configuration Release
+
+      - name: Run unit, architecture, and integration tests (PostgreSQL + Redis Testcontainers)
+        run: dotnet test backend/AuroraFx.sln --no-build --configuration Release --verbosity normal
+
+      - name: Audit NuGet dependencies for vulnerabilities
+        run: |
+          output=$(dotnet list backend/AuroraFx.sln package --vulnerable --include-transitive)
+          echo "$output"
+          if echo "$output" | grep -q "> "; then
+            echo "Vulnerable NuGet packages detected."
+            exit 1
+          fi
+
+  containers:
+    name: Validate Containers
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Validate compose.yaml configuration
+        env:
+          AURORA_DB_PASSWORD: ci_validation_placeholder
+        run: docker compose config -q
+
+      - name: Build container images
+        env:
+          AURORA_DB_PASSWORD: ci_validation_placeholder
+        run: docker compose build api frontend

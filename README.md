@@ -185,9 +185,16 @@ aurora-currency-converter/
 │
 ├── .github/
 │   ├── workflows/
+│   │   ├── backend-ci.yml               # Build, testes (.NET 10 + Testcontainers) e containers
 │   │   ├── frontend-ci.yml              # Pipeline de validação do front-end e E2E
-│   │   └── security.yml                 # Gitleaks, npm audit e CodeQL
+│   │   └── security.yml                 # Gitleaks, npm audit e CodeQL (JS/TS + C#)
 │   └── dependabot.yml
+│
+├── backend/
+│   ├── src/                             # Monólito modular .NET 10 (Domain, Application, Infrastructure, Api)
+│   ├── tests/                           # UnitTests (FsCheck), ArchitectureTests e IntegrationTests (Testcontainers)
+│   ├── AuroraFx.sln
+│   └── Dockerfile
 │
 ├── docs/
 │   ├── adr/                             # Architecture Decision Records (ADRs)
@@ -198,6 +205,8 @@ aurora-currency-converter/
 │   ├── e2e/                             # Fluxos E2E executados com Playwright
 │   ├── src/                             # Componentes, contextos, hooks, services e testes
 │   ├── .env.example                     # Exemplo de configuração de APIs do front-end
+│   ├── Dockerfile
+│   ├── nginx.conf
 │   ├── eslint.config.js
 │   ├── index.html
 │   ├── package.json
@@ -209,10 +218,13 @@ aurora-currency-converter/
 │   └── vite.config.ts
 │
 ├── .editorconfig
+├── .env.compose.example                 # Template de variáveis para Docker Compose local
 ├── .gitattributes
 ├── .gitignore
 ├── .nvmrc
+├── compose.yaml                         # Orquestração local (PostgreSQL, Redis, Migrator, API, Frontend)
 ├── CONTRIBUTING.md
+├── global.json                          # Pin do .NET 10 SDK
 ├── LICENSE
 ├── SECURITY.md
 └── vercel.json                          # Configuração versionada de deploy monorepo e headers HTTP
