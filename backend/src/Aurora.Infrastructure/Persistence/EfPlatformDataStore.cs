@@ -109,8 +109,13 @@ public sealed class EfPlatformDataStore : IPlatformDataStore
             if (lookup.TryGetValue(key, out var entity))
             {
                 entity.Value = obs.Value;
+                entity.NamePtBr = obs.NamePtBr;
+                entity.NameEnUs = obs.NameEnUs;
+                entity.Category = obs.Category;
                 entity.Currency = obs.Currency;
                 entity.Unit = obs.Unit;
+                entity.PriceType = obs.PriceType;
+                entity.Frequency = obs.Frequency.ToString();
                 entity.IngestedAtUtc = obs.IngestedAtUtc;
                 entity.Attribution = obs.Attribution;
             }
@@ -138,7 +143,16 @@ public sealed class EfPlatformDataStore : IPlatformDataStore
             count++;
         }
 
-        await _db.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await _db.SaveChangesAsync(cancellationToken);
+        }
+        catch
+        {
+            _db.ChangeTracker.Clear();
+            throw;
+        }
+
         return count;
     }
 
@@ -149,7 +163,9 @@ public sealed class EfPlatformDataStore : IPlatformDataStore
         string? category,
         int page,
         int pageSize,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        string? source = null,
+        string? scope = null)
     {
         var fromUtc = new DateTimeOffset(fromDate.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
         var toUtc = new DateTimeOffset(toDate.ToDateTime(TimeOnly.MaxValue), TimeSpan.Zero);
@@ -168,10 +184,29 @@ public sealed class EfPlatformDataStore : IPlatformDataStore
             query = query.Where(e => e.Category == category);
         }
 
+        if (!string.IsNullOrWhiteSpace(source))
+        {
+            var srcLower = source.Trim().ToLowerInvariant();
+            query = query.Where(e => e.SourceName.ToLower().Contains(srcLower));
+        }
+
+        if (string.Equals(scope, "upcoming", StringComparison.OrdinalIgnoreCase))
+        {
+            var nowUtc = DateTimeOffset.UtcNow;
+            query = query.Where(e => e.ScheduledAtUtc >= nowUtc);
+        }
+        else if (string.Equals(scope, "past", StringComparison.OrdinalIgnoreCase))
+        {
+            var nowUtc = DateTimeOffset.UtcNow;
+            query = query.Where(e => e.ScheduledAtUtc < nowUtc);
+        }
+
         var total = await query.CountAsync(cancellationToken);
-        var items = await query
-            .OrderBy(e => e.ScheduledAtUtc)
-            .ThenBy(e => e.Title)
+        var ordered = string.Equals(scope, "past", StringComparison.OrdinalIgnoreCase)
+            ? query.OrderByDescending(e => e.ScheduledAtUtc).ThenBy(e => e.Title)
+            : query.OrderBy(e => e.ScheduledAtUtc).ThenBy(e => e.Title);
+
+        var items = await ordered
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
             .ToListAsync(cancellationToken);
@@ -235,7 +270,16 @@ public sealed class EfPlatformDataStore : IPlatformDataStore
             count++;
         }
 
-        await _db.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await _db.SaveChangesAsync(cancellationToken);
+        }
+        catch
+        {
+            _db.ChangeTracker.Clear();
+            throw;
+        }
+
         return count;
     }
 
@@ -325,7 +369,16 @@ public sealed class EfPlatformDataStore : IPlatformDataStore
             count++;
         }
 
-        await _db.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await _db.SaveChangesAsync(cancellationToken);
+        }
+        catch
+        {
+            _db.ChangeTracker.Clear();
+            throw;
+        }
+
         return count;
     }
 

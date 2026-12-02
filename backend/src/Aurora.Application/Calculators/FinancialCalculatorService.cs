@@ -25,7 +25,8 @@ public sealed class FinancialCalculatorService
         string currencyCode,
         decimal ratePercent,
         RatePeriodicity ratePeriodicity,
-        int months)
+        int months,
+        ContributionTiming contributionTiming = ContributionTiming.EndOfPeriod)
     {
         var currency = CurrencyCode.Parse(currencyCode);
         return FinancialCalculatorsEngine.CalculateCompoundInterest(
@@ -33,7 +34,8 @@ public sealed class FinancialCalculatorService
             new Money(monthlyContribution, currency),
             ratePercent,
             ratePeriodicity,
-            months);
+            months,
+            contributionTiming);
     }
 
     public FixedIncomeSimulationResult SimulateFixedIncome(FixedIncomeSimulationInput input) =>

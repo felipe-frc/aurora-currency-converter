@@ -9,6 +9,12 @@ public enum RatePeriodicity
     Monthly,
 }
 
+public enum ContributionTiming
+{
+    EndOfPeriod,
+    BeginningOfPeriod,
+}
+
 public enum FixedIncomeType
 {
     Prefixed,
@@ -130,7 +136,8 @@ public static class FinancialCalculatorsEngine
         Money monthlyContribution,
         decimal ratePercent,
         RatePeriodicity ratePeriodicity,
-        int months)
+        int months,
+        ContributionTiming contributionTiming = ContributionTiming.EndOfPeriod)
     {
         if (initialPrincipal.Currency != monthlyContribution.Currency)
         {
@@ -176,7 +183,9 @@ public static class FinancialCalculatorsEngine
 
         for (var m = 1; m <= months; m++)
         {
-            balance = checked((balance * (1m + monthlyRate)) + monthlyContribution.Amount);
+            balance = contributionTiming == ContributionTiming.BeginningOfPeriod
+                ? checked((balance + monthlyContribution.Amount) * (1m + monthlyRate))
+                : checked((balance * (1m + monthlyRate)) + monthlyContribution.Amount);
             contributed = checked(contributed + monthlyContribution.Amount);
 
             if (balance > Money.MaxMonetaryAmount)
@@ -194,6 +203,10 @@ public static class FinancialCalculatorsEngine
         var contributedMoney = new Money(contributed, currency).RoundToCurrency();
         var totalInterest = new Money(Math.Max(0m, finalMoney.Amount - contributedMoney.Amount), currency).RoundToCurrency();
 
+        var timingText = contributionTiming == ContributionTiming.BeginningOfPeriod
+            ? "beginning-of-period"
+            : "end-of-period";
+
         return new CompoundInterestDetailedResult(
             initialPrincipal.RoundToCurrency(),
             monthlyContribution.RoundToCurrency(),
@@ -204,7 +217,7 @@ public static class FinancialCalculatorsEngine
             totalInterest,
             finalMoney,
             evolution,
-            "Simulated projection using compound interest with monthly capitalization and end-of-period contributions. Not a guaranteed return.");
+            $"Simulated projection using compound interest with monthly capitalization and {timingText} contributions. Not a guaranteed return.");
     }
 
     public static FixedIncomeSimulationResult SimulateFixedIncome(FixedIncomeSimulationInput input)

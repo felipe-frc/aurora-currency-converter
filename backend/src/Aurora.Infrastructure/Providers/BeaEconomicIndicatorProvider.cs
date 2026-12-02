@@ -20,25 +20,26 @@ public sealed class BeaEconomicIndicatorProvider : IEconomicIndicatorProvider
         EconomicSeriesDescriptor Descriptor,
         string TableName,
         string LineNumber,
-        string Frequency);
+        string Frequency,
+        int? TargetUnitMult);
 
     private static readonly IReadOnlyList<BeaMapping> Mappings =
     [
         new(
-            new("US_BEA_GDP_GROWTH_Q", "T10101:1", "US", "PIB Real EUA (Crescimento Trimestral Anualizado)", "US Real GDP Growth (Annualized Quarterly)", "% anualizado", DataGranularity.Historical, TimeZoneUs, ProviderDisplayName, AttributionText),
-            "T10101", "1", "Q"),
+            new("US_BEA_GDP_GROWTH_Q", "T10101:1", "US", "PIB Real EUA (Crescimento Trimestral Anualizado)", "US Real GDP Growth (Annualized Quarterly)", "% anualizado", DataGranularity.Quarterly, TimeZoneUs, ProviderDisplayName, AttributionText),
+            "T10101", "1", "Q", null),
         new(
-            new("US_BEA_GDP_NOMINAL", "T10105:1", "US", "PIB Nominal EUA (Trimestral)", "US Nominal GDP (Quarterly)", "USD bilhões", DataGranularity.Historical, TimeZoneUs, ProviderDisplayName, AttributionText),
-            "T10105", "1", "Q"),
+            new("US_BEA_GDP_NOMINAL", "T10105:1", "US", "PIB Nominal EUA (Trimestral, SAAR)", "US Nominal GDP (Quarterly, SAAR)", "USD bilhões", DataGranularity.Quarterly, TimeZoneUs, ProviderDisplayName, AttributionText),
+            "T10105", "1", "Q", 9),
         new(
-            new("US_BEA_GDP_REAL", "T10106:1", "US", "PIB Real EUA (USD Encadeados 2017)", "US Real GDP (Chained 2017 USD)", "USD bilhões", DataGranularity.Historical, TimeZoneUs, ProviderDisplayName, AttributionText),
-            "T10106", "1", "Q"),
+            new("US_BEA_GDP_REAL", "T10106:1", "US", "PIB Real EUA (USD Encadeados 2017, SAAR)", "US Real GDP (Chained 2017 USD, SAAR)", "USD bilhões", DataGranularity.Quarterly, TimeZoneUs, ProviderDisplayName, AttributionText),
+            "T10106", "1", "Q", 9),
         new(
-            new("US_BEA_PCE_INDEX", "T20304:1", "US", "Índice de Preços PCE EUA", "US PCE Price Index", "Índice (2017=100)", DataGranularity.Historical, TimeZoneUs, ProviderDisplayName, AttributionText),
-            "T20304", "1", "Q"),
+            new("US_BEA_PCE_INDEX", "T20304:1", "US", "Índice de Preços PCE EUA", "US PCE Price Index", "Índice (2017=100)", DataGranularity.Quarterly, TimeZoneUs, ProviderDisplayName, AttributionText),
+            "T20304", "1", "Q", null),
         new(
-            new("US_BEA_CORE_PCE_INDEX", "T20304:25", "US", "Core PCE EUA (Núcleo — Índice)", "US Core PCE Price Index", "Índice (2017=100)", DataGranularity.Historical, TimeZoneUs, ProviderDisplayName, AttributionText),
-            "T20304", "25", "Q"),
+            new("US_BEA_CORE_PCE_INDEX", "T20304:25", "US", "Core PCE EUA (Núcleo — Índice)", "US Core PCE Price Index", "Índice (2017=100)", DataGranularity.Quarterly, TimeZoneUs, ProviderDisplayName, AttributionText),
+            "T20304", "25", "Q", null),
     ];
 
     private readonly HttpClient _httpClient;
@@ -112,8 +113,24 @@ public sealed class BeaEconomicIndicatorProvider : IEconomicIndicatorProvider
             await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
             using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
             if (!doc.RootElement.TryGetProperty("BEAAPI", out var apiEl) ||
-                !apiEl.TryGetProperty("Results", out var resultsEl) ||
-                !resultsEl.TryGetProperty("Data", out var dataEl) ||
+                !apiEl.TryGetProperty("Results", out var resultsEl))
+            {
+                sw.Stop();
+                _telemetry.RecordProviderCall(ProviderSlug, "empty", sw.Elapsed.TotalMilliseconds);
+                return [];
+            }
+
+            if (resultsEl.TryGetProperty("Error", out var errEl))
+            {
+                sw.Stop();
+                _telemetry.RecordProviderCall(ProviderSlug, "semantic_error", sw.Elapsed.TotalMilliseconds);
+                var errMsg = errEl.TryGetProperty("APIErrorDescription", out var descEl)
+                    ? descEl.GetString() ?? "BEA API semantic error."
+                    : "BEA API semantic error.";
+                throw new ExternalProviderException(ProviderDisplayName, ExternalProviderErrorCode.InvalidPayload, errMsg);
+            }
+
+            if (!resultsEl.TryGetProperty("Data", out var dataEl) ||
                 dataEl.ValueKind != JsonValueKind.Array)
             {
                 sw.Stop();
@@ -142,6 +159,22 @@ public sealed class BeaEconomicIndicatorProvider : IEconomicIndicatorProvider
                     continue;
                 }
 
+                int? sourceUnitMult = null;
+                if (row.TryGetProperty("UNIT_MULT", out var multEl))
+                {
+                    if (multEl.ValueKind == JsonValueKind.Number && multEl.TryGetInt32(out var mInt))
+                    {
+                        sourceUnitMult = mInt;
+                    }
+                    else if (multEl.ValueKind == JsonValueKind.String &&
+                             int.TryParse(multEl.GetString()?.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var mStr))
+                    {
+                        sourceUnitMult = mStr;
+                    }
+                }
+
+                var normalizedVal = NormalizeBeaValue(numericVal, sourceUnitMult, mapping.TargetUnitMult);
+
                 observations.Add(new EconomicIndicatorObservation(
                     d.IndicatorCode,
                     d.SourceSeriesCode,
@@ -151,7 +184,7 @@ public sealed class BeaEconomicIndicatorProvider : IEconomicIndicatorProvider
                     d.Unit,
                     d.Frequency,
                     d.TimeZoneId,
-                    numericVal,
+                    normalizedVal,
                     refDate,
                     ingestedAt,
                     d.Provider,
@@ -172,6 +205,32 @@ public sealed class BeaEconomicIndicatorProvider : IEconomicIndicatorProvider
             _telemetry.RecordProviderCall(ProviderSlug, "error", sw.Elapsed.TotalMilliseconds);
             throw new ExternalProviderException(ProviderDisplayName, ExternalProviderErrorCode.UpstreamUnavailable, "BEA API request failed.", null, ex);
         }
+    }
+
+    /// <summary>
+    /// Normalizes a BEA NIPA observation value from its official UNIT_MULT (10^sourceUnitMult)
+    /// into the canonical target scale (10^targetUnitMult). For example, NIPA T10105/T10106
+    /// publish GDP levels in millions of USD (UNIT_MULT=6); normalizing to USD billions (target=9)
+    /// divides by 10^(9-6) = 1,000 without arbitrary magic constants.
+    /// </summary>
+    public static decimal NormalizeBeaValue(decimal rawValue, int? sourceUnitMult, int? targetUnitMult)
+    {
+        if (!targetUnitMult.HasValue)
+        {
+            return decimal.Round(rawValue, 6, MidpointRounding.ToEven);
+        }
+
+        // BEA NIPA dollar level tables default to UNIT_MULT=6 (millions) if metadata omits it.
+        var effectiveSource = sourceUnitMult ?? 6;
+        var exponentDelta = targetUnitMult.Value - effectiveSource;
+        if (exponentDelta == 0)
+        {
+            return decimal.Round(rawValue, 6, MidpointRounding.ToEven);
+        }
+
+        var factor = (decimal)Math.Pow(10.0, Math.Abs(exponentDelta));
+        var scaled = exponentDelta > 0 ? rawValue / factor : rawValue * factor;
+        return decimal.Round(scaled, 6, MidpointRounding.ToEven);
     }
 
     private static bool TryParseBeaQuarter(string timePeriod, out DateOnly date)

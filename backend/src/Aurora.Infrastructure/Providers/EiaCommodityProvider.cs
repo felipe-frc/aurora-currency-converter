@@ -15,8 +15,13 @@ public sealed class EiaCommodityProvider : ICommodityProvider
     private const string AttributionText = "Source: U.S. Energy Information Administration (EIA)";
     private const string ProviderDisplayName = "EIA Open Data v2";
 
+    public const string PetroleumSpotClientName = "eia-petroleum-spot";
+    public const string NaturalGasClientName = "eia-natural-gas";
+    public const string PetroleumStocksClientName = "eia-petroleum-stocks";
+
     private sealed record EiaMapping(
         CommoditySeriesDescriptor Descriptor,
+        string ClientName,
         string RoutePath,
         string FrequencyParam,
         string FacetKey,
@@ -25,44 +30,62 @@ public sealed class EiaCommodityProvider : ICommodityProvider
     private static readonly IReadOnlyList<EiaMapping> Mappings =
     [
         new(
-            new("EIA_WTI_SPOT", "CMDTY:US:WTI_SPOT", "RWTC", "Petróleo WTI (Spot EIA)", "WTI Crude Oil Spot (EIA)", "Energy", "USD/barril", "USD", "Spot", DataGranularity.Daily, ProviderDisplayName, AttributionText),
+            new("EIA_WTI_SPOT", "CMDTY:US:WTI_SPOT", "RWTC", "Petróleo WTI (Spot EIA — Cushing, OK)", "WTI Crude Oil Spot (EIA — Cushing, OK)", "Energy", "USD/barril", "USD", "Spot", DataGranularity.Daily, ProviderDisplayName, AttributionText),
+            PetroleumSpotClientName,
             "petroleum/pri/spt/data/",
             "daily",
             "series",
             "RWTC"),
         new(
-            new("EIA_BRENT_SPOT", "CMDTY:EU:BRENT_SPOT", "RBRTE", "Petróleo Brent (Spot EIA)", "Brent Crude Oil Spot (EIA)", "Energy", "USD/barril", "USD", "Spot", DataGranularity.Daily, ProviderDisplayName, AttributionText),
+            new("EIA_BRENT_SPOT", "CMDTY:EU:BRENT_SPOT", "RBRTE", "Petróleo Brent (Spot EIA — Europa FOB)", "Brent Crude Oil Spot (EIA — Europe FOB)", "Energy", "USD/barril", "USD", "Spot", DataGranularity.Daily, ProviderDisplayName, AttributionText),
+            PetroleumSpotClientName,
             "petroleum/pri/spt/data/",
             "daily",
             "series",
             "RBRTE"),
         new(
             new("EIA_HENRY_HUB_GAS", "CMDTY:US:HENRY_HUB", "RNGWHHD", "Gás Natural Henry Hub (Spot EIA)", "Henry Hub Natural Gas Spot (EIA)", "Energy", "USD/MMBtu", "USD", "Spot", DataGranularity.Daily, ProviderDisplayName, AttributionText),
+            NaturalGasClientName,
             "natural-gas/pri/fut/data/",
             "daily",
             "series",
             "RNGWHHD"),
         new(
-            new("EIA_US_CRUDE_STOCKS", "CMDTY:US:CRUDE_STOCKS", "WCRSTUS1", "Estoques Comerciais de Petróleo EUA (EIA)", "US Commercial Crude Oil Stocks (EIA)", "Energy", "mil barris", "INDEX", "ReferenceIndex", DataGranularity.Daily, ProviderDisplayName, AttributionText),
+            new("EIA_US_CRUDE_STOCKS", "CMDTY:US:CRUDE_STOCKS", "WCESTUS1", "Estoques Comerciais de Petróleo EUA (ex-SPR, EIA)", "US Commercial Crude Oil Stocks (ex-SPR, EIA)", "Energy", "mil barris", "VOLUME", "Inventory", DataGranularity.Weekly, ProviderDisplayName, AttributionText),
+            PetroleumStocksClientName,
             "petroleum/stoc/wstk/data/",
             "weekly",
             "series",
-            "WCRSTUS1"),
+            "WCESTUS1"),
     ];
 
-    private readonly HttpClient _httpClient;
+    private readonly IHttpClientFactory? _httpClientFactory;
+    private readonly HttpClient? _directHttpClient;
     private readonly ProviderOptions _options;
     private readonly IFinancialTelemetry _telemetry;
 
     public EiaCommodityProvider(
+        IHttpClientFactory httpClientFactory,
+        IOptions<ProviderOptions> options,
+        IFinancialTelemetry telemetry)
+    {
+        _httpClientFactory = httpClientFactory;
+        _options = options.Value;
+        _telemetry = telemetry;
+    }
+
+    internal EiaCommodityProvider(
         HttpClient httpClient,
         IOptions<ProviderOptions> options,
         IFinancialTelemetry telemetry)
     {
-        _httpClient = httpClient;
+        _directHttpClient = httpClient;
         _options = options.Value;
         _telemetry = telemetry;
     }
+
+    private HttpClient ResolveClient(string clientName) =>
+        _directHttpClient ?? _httpClientFactory!.CreateClient(clientName);
 
     public string ProviderSlug => "eia";
     public bool IsEnabled => _options.Eia.IsOperational;
@@ -100,13 +123,16 @@ public sealed class EiaCommodityProvider : ICommodityProvider
             ?? throw new ExternalProviderException(ProviderDisplayName, ExternalProviderErrorCode.UnsupportedSymbol, $"Unsupported EIA series: {commodityCode}");
 
         var apiKey = _options.Eia.ApiKey!.Trim();
+        // Use descending sort with bounded length (500 rows = ~2 years daily / ~9.5 years weekly)
+        // because EIA v2 returns intermittent HTTP 503 on ascending range scans with start/end query filters.
         var url =
-            $"{mapping.RoutePath}?api_key={Uri.EscapeDataString(apiKey)}&frequency={mapping.FrequencyParam}&data[0]=value&facets[{mapping.FacetKey}][]={Uri.EscapeDataString(mapping.FacetValue)}&start={fromDate:yyyy-MM-dd}&end={toDate:yyyy-MM-dd}&sort[0][column]=period&sort[0][direction]=asc&length=1000";
+            $"{mapping.RoutePath}?api_key={Uri.EscapeDataString(apiKey)}&frequency={mapping.FrequencyParam}&data[0]=value&facets[{mapping.FacetKey}][]={Uri.EscapeDataString(mapping.FacetValue)}&sort[0][column]=period&sort[0][direction]=desc&length=500";
 
+        var httpClient = ResolveClient(mapping.ClientName);
         var sw = Stopwatch.StartNew();
         try
         {
-            using var response = await _httpClient.GetAsync(url, cancellationToken);
+            using var response = await httpClient.GetAsync(url, cancellationToken);
             if (!response.IsSuccessStatusCode)
             {
                 sw.Stop();
@@ -114,11 +140,19 @@ public sealed class EiaCommodityProvider : ICommodityProvider
                 var code = response.StatusCode == HttpStatusCode.TooManyRequests
                     ? ExternalProviderErrorCode.RateLimited
                     : ExternalProviderErrorCode.UpstreamUnavailable;
-                throw new ExternalProviderException(ProviderDisplayName, code, $"EIA API returned HTTP {(int)response.StatusCode}.", (int)response.StatusCode);
+                throw new ExternalProviderException(ProviderDisplayName, code, $"EIA API returned HTTP {(int)response.StatusCode} for {mapping.Descriptor.CommodityCode}.", (int)response.StatusCode);
             }
 
             await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
             using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
+            if (doc.RootElement.TryGetProperty("error", out var rootErr) &&
+                rootErr.ValueKind is JsonValueKind.String or JsonValueKind.Object)
+            {
+                sw.Stop();
+                _telemetry.RecordProviderCall(ProviderSlug, "semantic_error", sw.Elapsed.TotalMilliseconds);
+                throw new ExternalProviderException(ProviderDisplayName, ExternalProviderErrorCode.InvalidPayload, $"EIA API reported semantic error for {mapping.Descriptor.CommodityCode}.");
+            }
+
             if (!doc.RootElement.TryGetProperty("response", out var respEl) ||
                 !respEl.TryGetProperty("data", out var dataEl) ||
                 dataEl.ValueKind != JsonValueKind.Array)
@@ -142,6 +176,11 @@ public sealed class EiaCommodityProvider : ICommodityProvider
                 var rawDate = pEl.GetString();
                 if (string.IsNullOrWhiteSpace(rawDate) ||
                     !DateOnly.TryParseExact(rawDate.Trim(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var refDate))
+                {
+                    continue;
+                }
+
+                if (refDate < fromDate || refDate > toDate)
                 {
                     continue;
                 }
@@ -180,7 +219,7 @@ public sealed class EiaCommodityProvider : ICommodityProvider
 
             sw.Stop();
             _telemetry.RecordProviderCall(ProviderSlug, "ok", sw.Elapsed.TotalMilliseconds);
-            return observations;
+            return observations.OrderBy(o => o.ReferenceDate).ToArray();
         }
         catch (ExternalProviderException)
         {
