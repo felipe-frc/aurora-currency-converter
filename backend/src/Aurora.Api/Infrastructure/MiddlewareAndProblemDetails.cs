@@ -22,8 +22,7 @@ public sealed class CorrelationAndSecurityMiddleware
 
     public async Task InvokeAsync(HttpContext context)
     {
-        var incoming = context.Request.Headers[CorrelationHeader].FirstOrDefault();
-        var correlationId = IsValidCorrelationId(incoming) ? incoming! : Guid.NewGuid().ToString("N");
+        var correlationId = ResolveSafeCorrelationId(context.Request.Headers[CorrelationHeader].FirstOrDefault());
 
         context.TraceIdentifier = correlationId;
         context.Response.OnStarting(() =>
@@ -36,16 +35,62 @@ public sealed class CorrelationAndSecurityMiddleware
             return Task.CompletedTask;
         });
 
-        using (_logger.BeginScope(new Dictionary<string, object> { ["CorrelationId"] = correlationId }))
+        // Strip CR/LF explicitly so static analysis (CodeQL cs/log-forging) verifies log safety.
+        var logSafeCorrelationId = LogSanitizer.Sanitize(correlationId);
+        using (_logger.BeginScope(new Dictionary<string, object> { ["CorrelationId"] = logSafeCorrelationId }))
         {
             await _next(context);
         }
     }
 
-    private static bool IsValidCorrelationId(string? value) =>
-        !string.IsNullOrWhiteSpace(value) &&
-        value.Length <= 64 &&
-        value.All(c => char.IsLetterOrDigit(c) || c is '-' or '_');
+    public static string ResolveSafeCorrelationId(string? rawHeader)
+    {
+        if (string.IsNullOrWhiteSpace(rawHeader))
+        {
+            return Guid.NewGuid().ToString("N");
+        }
+
+        var trimmed = rawHeader.Trim();
+        if (trimmed.Length <= 64 && trimmed.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_'))
+        {
+            return LogSanitizer.Sanitize(trimmed);
+        }
+
+        return Guid.NewGuid().ToString("N");
+    }
+}
+
+public static class LogSanitizer
+{
+    private static readonly HashSet<string> KnownHttpMethods = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS",
+    };
+
+    public static string Sanitize(string? input)
+    {
+        if (string.IsNullOrEmpty(input))
+        {
+            return string.Empty;
+        }
+
+        var cleaned = input
+            .Replace(Environment.NewLine, string.Empty, StringComparison.Ordinal)
+            .Replace("\r", string.Empty, StringComparison.Ordinal)
+            .Replace("\n", string.Empty, StringComparison.Ordinal);
+
+        return cleaned.Length > 128 ? cleaned[..128] : cleaned;
+    }
+
+    public static string SanitizeHttpMethod(string? method)
+    {
+        if (!string.IsNullOrWhiteSpace(method) && KnownHttpMethods.Contains(method))
+        {
+            return method.ToUpperInvariant();
+        }
+
+        return "OTHER";
+    }
 }
 
 public sealed class GlobalProblemDetailsHandler : IExceptionHandler
@@ -72,11 +117,13 @@ public sealed class GlobalProblemDetailsHandler : IExceptionHandler
 
         if (statusCode >= 500)
         {
+            var safeMethod = LogSanitizer.SanitizeHttpMethod(httpContext.Request.Method);
+            var safePath = LogSanitizer.Sanitize(httpContext.Request.Path.Value);
             _logger.LogError(
                 "Unhandled platform failure ({ErrorCode}) on {Method} {Path}.",
                 errorCode,
-                httpContext.Request.Method,
-                httpContext.Request.Path);
+                safeMethod,
+                safePath);
         }
 
         var problem = new ProblemDetails
