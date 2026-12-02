@@ -175,11 +175,12 @@ Este projeto foi desenvolvido com o objetivo de praticar e demonstrar conhecimen
 
 | Camada                         | Tecnologia                                                            |
 | ------------------------------ | --------------------------------------------------------------------- |
-| **Front-end**                  | React 19, TypeScript 5.9, Vite 8, Tailwind CSS 4, Radix UI, Wouter    |
+| **Front-end**                  | React 19, TypeScript 5.9, Vite 8, Tailwind CSS 4, Radix UI, Wouter, TanStack Query, TanStack Table, Zod, TradingView Lightweight Charts |
 | **Back-end**                   | ASP.NET Core 10 LTS (Monólito Modular: Domain, Application, Infra, API) |
 | **Persistência e Cache**       | PostgreSQL 17 (EF Core 10 / Npgsql) e Redis 7 (`StackExchange.Redis`) |
 | **Resiliência e Observabilidade** | `Microsoft.Extensions.Http.Resilience` (Polly v8), OpenTelemetry, RFC 9457 |
-| **Fontes Oficiais Integradas** | Frankfurter API v2 (ECB), Banco Central do Brasil (PTAX & SGS / ODbL) |
+| **Fontes Oficiais Integradas** | Frankfurter API v2 (ECB), BCB (PTAX, SGS & IC-Br / ODbL), World Bank API v2 (CC BY 4.0), IBGE Serviço de Dados (Calendário Oficial) |
+| **Provedores Condicionados (Feature Flags)** | CoinGecko (chave Demo), EIA v2 (chave gratuita), brapi.dev / Alpha Vantage / Índices (restrições comerciais de redistribuição) |
 | **Infraestrutura Local**       | Docker Compose (`postgres`, `redis`, `migrator`, `api`, `frontend`)   |
 | **Testes Front-end**           | Vitest + Testing Library (`jsdom`, V8 Coverage) e Playwright (Chromium) |
 | **Testes Back-end**            | xUnit, FsCheck (propriedades matemáticas), NetArchTest e Testcontainers |

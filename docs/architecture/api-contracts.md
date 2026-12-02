@@ -1,147 +1,49 @@
-# Aurora FX 3.0 — Versioned REST API Contracts (`/api/v1`)
+# Aurora FX 3.0 — Contratos da API HTTP (`/api/v1`)
 
-All endpoints under `/api/v1` serve the public Aurora FX portal, enforce strict input validation, require `CancellationToken` propagation, apply per-IP rate limiting, and return **RFC 9457 `ProblemDetails`** (`application/problem+json`) on errors without internal stack traces or connection strings.
-
-## Precision & Serialization Rules
-
-1. Authoritative calculations execute exclusively in backend 128-bit `decimal` arithmetic without intermediate rounding.
-2. High-precision values (`amount`, `convertedAmount`, `rate`, `value`) are serialized as **canonical invariant decimal strings** (e.g., `"18.54"`, `"0.185400"`) so JSON parsers never suffer silent IEEE-754 precision loss.
-3. Timestamps distinguish `quoteTimestamp` (official upstream reference instant/date in ISO-8601 UTC) from `ingestedAtUtc` (platform ingestion timestamp).
+Todos os endpoints retornam JSON UTF-8, respeitam rate limiting (`PublicApi`), CORS restrito e erros padronizados em `application/problem+json` (**RFC 9457**). Valores monetários e taxas decimais são serializados como strings decimais precisas para evitar perda de precisão IEEE 754.
 
 ---
 
-## Endpoints
+## 1. Saúde e OpenAPI
 
-### 1. `GET /api/v1/currencies`
-Returns supported ISO 4217 currencies and formatting metadata.
+- `GET /health/live` — liveness probe (`200 OK`).
+- `GET /health/ready` — readiness probe validando PostgreSQL e Redis (`200 OK` / `503 Service Unavailable`).
+- `GET /openapi/v1.json` — especificação OpenAPI 3 (ambiente `Development`).
 
-**Response `200 OK`**:
-```json
-{
-  "items": [
-    {
-      "code": "BRL",
-      "numericCode": "986",
-      "minorUnits": 2,
-      "names": { "pt-BR": "Real Brasileiro", "en-US": "Brazilian Real" }
-    },
-    {
-      "code": "JPY",
-      "numericCode": "392",
-      "minorUnits": 0,
-      "names": { "pt-BR": "Iene Japonês", "en-US": "Japanese Yen" }
-    }
-  ]
-}
-```
+## 2. Câmbio e Conversão (Preservados da Etapa 02)
 
----
+- `GET /api/v1/currencies` — catálogo ISO 4217 ativo.
+- `GET /api/v1/rates/latest?base=USD&symbols=BRL,EUR` — últimas cotações com timestamp, provedor e flag `isStale`.
+- `GET /api/v1/rates/history?base=USD&quote=BRL&from=YYYY-MM-DD&to=YYYY-MM-DD&page=1&pageSize=30` — série histórica paginada com proveniência única.
+- `POST /api/v1/convert` — conversão decimal autoritativa (`from`, `to`, `amount`).
+- `POST /api/v1/convert/batch` — conversão simultânea multi-moedas (`items[]`).
 
-### 2. `GET /api/v1/rates/latest?base=BRL&symbols=USD,EUR,JPY`
-Returns latest reference exchange rates for `base` (3-letter ISO 4217 code).
+## 3. Macroeconomia (Expandido na Etapa 03)
 
-**Response `200 OK`**:
-```json
-{
-  "base": "BRL",
-  "quoteTimestamp": "2026-12-01T15:00:00Z",
-  "ingestedAtUtc": "2026-12-01T15:05:12Z",
-  "provider": "ECB/Frankfurter",
-  "updateFrequency": "daily",
-  "isStale": false,
-  "rates": {
-    "EUR": "0.172410",
-    "JPY": "27.845000",
-    "USD": "0.185400"
-  }
-}
-```
+- `GET /api/v1/economics/indicators` — últimas observações de 9 séries brasileiras (BCB SGS: Selic Meta, Selic Diária, CDI, IPCA Mensal, IPCA 12m, INPC, IGP-M, Desocupação PNAD, PIB Anual) + 5 séries internacionais (World Bank CC BY 4.0: CPI/PIB/Desemprego EUA e Zona do Euro).
+- `GET /api/v1/economics/history?code=BR_SELIC_TARGET&from=YYYY-MM-DD&to=YYYY-MM-DD&page=1&pageSize=60` — histórico paginado por indicador.
 
----
+## 4. Commodities (Novo na Etapa 03)
 
-### 3. `GET /api/v1/rates/history?base=USD&quote=BRL&from=2026-11-01&to=2026-12-01&page=1&pageSize=30`
-Returns paginated historical reference rates (`max pageSize = 365`, `max window = 5 years`).
+- `GET /api/v1/commodities` — últimas observações oficiais (BCB IC-Br Total, Agropecuária, Metais, Energia + EIA quando habilitado), identificando explicitamente `priceType` (`ReferenceIndex` vs. `Spot`) e `frequency`.
+- `GET /api/v1/commodities/history?code=ICBR_TOTAL&from=YYYY-MM-DD&to=YYYY-MM-DD&page=1&pageSize=60` — série histórica paginada com detecção de lacunas internas (`hasInternalGaps`).
 
-**Response `200 OK`**:
-```json
-{
-  "base": "USD",
-  "quote": "BRL",
-  "provider": "ECB/Frankfurter",
-  "granularity": "daily",
-  "page": 1,
-  "pageSize": 30,
-  "totalItems": 21,
-  "points": [
-    { "referenceDate": "2026-12-01", "rate": "5.393743" }
-  ]
-}
-```
+## 5. Calendário Econômico Oficial (Novo na Etapa 03)
 
----
+- `GET /api/v1/calendar/events?from=YYYY-MM-DD&to=YYYY-MM-DD&country=BR&category=Inflation&page=1&pageSize=50` — divulgações oficiais do IBGE Serviço de Dados com `scheduledAtUtc` e fuso horário original (`America/Sao_Paulo`).
 
-### 4. `POST /api/v1/convert`
-Executes authoritative monetary conversion (direct, inverse, or triangulated cross-rate) with ISO 4217 `minorUnits` rounding applied only at the final monetary output.
+## 6. Mercados, Busca Global e Governança (Novo na Etapa 03)
 
-**Request**:
-```json
-{
-  "from": "BRL",
-  "to": "USD",
-  "amount": "100.00"
-}
-```
-*Constraints*: `0 < amount <= 1000000000000` (`10^12`).
+- `GET /api/v1/providers` — catálogo completo de governança, licenciamento e estado operacional de cada provedor.
+- `GET /api/v1/assets/search?q=USD&assetClass=&limit=25` — busca unificada por nome, ticker, categoria ou `canonicalId` (`AssetIdentifier`).
+- `GET /api/v1/markets/{category}` (`br-equities`, `global-equities`, `indices`, `crypto`) — cotações quando o provedor autorizado está habilitado, ou resposta estruturada `isAvailable: false` com `unavailabilityReason` e metadados de licença.
+- `GET /api/v1/markets/{category}/{symbol}?from=YYYY-MM-DD&to=YYYY-MM-DD` — detalhe individual e histórico OHLC quando disponível.
 
-**Response `200 OK`**:
-```json
-{
-  "from": "BRL",
-  "to": "USD",
-  "amount": "100.00",
-  "convertedAmount": "18.54",
-  "rate": "0.185400",
-  "minorUnits": 2,
-  "roundingPolicy": "HalfEven",
-  "quoteTimestamp": "2026-12-01T15:00:00Z",
-  "provider": "ECB/Frankfurter",
-  "isStale": false
-}
-```
+## 7. Calculadoras Financeiras Decimais (Novo na Etapa 03)
 
----
-
-### 5. `POST /api/v1/convert/batch`
-Converts up to **25 items** in a single atomic request.
-
-**Request**:
-```json
-{
-  "items": [
-    { "from": "BRL", "to": "USD", "amount": "100.00" },
-    { "from": "USD", "to": "JPY", "amount": "50.00" }
-  ]
-}
-```
-
----
-
-### 6. `GET /api/v1/economics/indicators`
-Lists official macroeconomic indicators ingested from open institutional sources (e.g., Banco Central do Brasil SGS: Selic `11`, Selic Meta `432`, IPCA `433`, CDI `12`, IGP-M `189`) with latest values, units (`% a.a.`, `% a.m.`), reference dates, and mandatory attribution.
-
----
-
-### 7. `GET /api/v1/economics/history?code=BR_SELIC_TARGET&from=2025-01-01&to=2026-12-01&page=1&pageSize=60`
-Returns paginated historical observations for a macroeconomic indicator (`max pageSize = 250`).
-
----
-
-### 8. Operational Health Endpoints
-- `GET /health/live`: `200 OK` when the ASP.NET Core process is responsive.
-- `GET /health/ready`: `200 OK` when PostgreSQL schema connectivity passes (and reports degraded/healthy cache status without leaking connection details); `503 Service Unavailable` otherwise.
-
----
-
-## Usage Policy & Anti-Redistribution Boundary
-
-`/api/v1/*` is designed to power the public **Aurora FX web portal**, not as an unrestricted bulk redistribution proxy for third parties. CORS restricts browser origins to configured Aurora frontend domains, rate limiting throttles automated scraping, and sources whose licenses prohibit downstream API syndication are never exposed for bulk extraction.
+- `POST /api/v1/calculators/compound-interest` — juros compostos e aportes recorrentes com evolução mês a mês.
+- `POST /api/v1/calculators/fixed-income` — renda fixa (Prefixado, Pós-fixado CDI, IPCA+) com IR regressivo (Lei 11.033/2004), isento ou alíquota customizada e taxa de custódia.
+- `POST /api/v1/calculators/compare-investments` — comparação lado a lado de 2 a 5 cenários (bruto vs. líquido).
+- `POST /api/v1/calculators/inflation` — correção monetária e poder de compra usando a série oficial mensal do IPCA (BCB SGS).
+- `POST /api/v1/calculators/real-return` — rentabilidade real pela equação exata de Fisher.
+- `POST /api/v1/calculators/international-purchase` — custo total estimado de compra internacional (câmbio autoritativo + spread + tarifas + tributo configurável).

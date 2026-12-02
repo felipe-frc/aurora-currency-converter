@@ -1,33 +1,38 @@
-# Aurora FX 3.0 — Financial Data Providers & Licensing Catalog
+# Aurora FX 3.0 — Financial Data Providers & Governance Policy
 
-Every external data source is evaluated against technical capabilities, credential requirements, rate limits, storage rights, public display rights, redistribution restrictions, and attribution obligations before integration.
+Este documento registra a matriz oficial de governança, licenciamento, atribuição, cotas e estado operacional dos provedores integrados ao **Aurora FX 3.0**.
 
----
-
-## 1. Approved & Keyless Open Institutional Sources (Initial Vertical Scope)
-
-| Provider | Domain Coverage | Update Cadence | Auth / Cost | Limits & Technical Rules | License & Rights | Attribution Requirement |
-| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **Frankfurter API v2** (`https://api.frankfurter.dev/v2`) | Global fiat FX reference rates & historical series (ECB & central banks) | Daily (~16:00 CET business days) | None / Free | Fair-use throttling (HTTP 429 on abuse); cache responses; self-hostable via `lineofflight/frankfurter` | MIT (software) + ECB / central bank reference data disclaimers; public display & historical storage permitted | Credit **Frankfurter / European Central Bank reference rates** |
-| **Banco Central do Brasil — SGS** (`https://api.bcb.gov.br/dados/serie/bcdata.sgs.{id}/dados`) | Brazilian macroeconomic series (Selic `11`/`432`, IPCA `433`, CDI `12`, IGP-M `189`) | Daily or Monthly (per series methodology) | None / Free | Max **10-year date window** (`dataInicial` / `dataFinal` in `dd/MM/yyyy`) on daily series (`HTTP 406` if unbounded) | **ODbL** (Open Data Commons Open Database License); storage & public display permitted | Mandatory credit: **Fonte: Banco Central do Brasil (Dados Abertos)** |
-| **Banco Central do Brasil — Olinda PTAX** (`https://olinda.bcb.gov.br/olinda/servico/PTAX/versao/v1/odata`) | Official Brazilian closing/bulletin FX rates (`BRL` pairs) | Intraday bulletins & daily PTAX closing (business days, `America/Sao_Paulo`) | None / Free | OData query parameters (`MM-DD-YYYY`); cache daily closing snapshots | **ODbL**; storage & public display permitted | Mandatory credit: **Fonte: Banco Central do Brasil — PTAX** |
+> **Regra de Integridade**: nenhum módulo inventa cotações, variações, séries históricas ou expectativas de mercado. Provedores que exigem credencial não configurada ou licenciamento comercial para exibição pública permanecem explicitamente marcados como `CredentialRequired` ou `LicenseRestricted`.
 
 ---
 
-## 2. Transitional Frontend Provider
+## 1. Provedores Ativos e Autorizados para Exibição Pública
 
-| Provider | Role | Status & Transition Plan |
-| :--- | :--- | :--- |
-| **ExchangeRate-API Open Access** (`https://api.exchangerate-api.com/v4/latest`) | Transitional standalone client fallback while Aurora FX backend is not yet deployed to cloud production | Used **only** when `VITE_PLATFORM_API_URL` is unset so the live Vercel deployment remains functional. Once Aurora FX API is deployed, `VITE_PLATFORM_API_URL` switches the frontend to authoritative `/api/v1/convert` backed by Frankfurter/PTAX with **zero silent fallback**. |
+| Provedor | Slug | Domínio | Licença / Termos | Chave | Exibição Pública | Redistribuição | Atribuição Obrigatória | Cache / Frequência |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| **Frankfurter API v2 (BCE)** | `frankfurter-ecb` | Câmbio (FX) | MIT / ECB Reference Rates | Não | Sim | Sim | `Reference rates via Frankfurter / European Central Bank` | PostgreSQL + Redis (15 min / diário) |
+| **BCB — PTAX** | `bcb-ptax` | Câmbio BRL | ODbL 1.0 (Dados Abertos BCB) | Não | Sim | Sim | `Fonte: Banco Central do Brasil — PTAX (Dados Abertos)` | PostgreSQL + Redis (15 min / diário) |
+| **BCB — SGS** | `bcb-sgs` | Macroeconomia Brasil (9 séries) | ODbL 1.0 (Dados Abertos BCB) | Não | Sim | Sim | `Fonte: Banco Central do Brasil — SGS (Dados Abertos / ODbL)` | PostgreSQL + Redis (6h) |
+| **World Bank Open Data API v2** | `world-bank` | Macroeconomia Internacional (EUA/UE) | CC BY 4.0 (+ resolução de disputas World Bank) | Não | Sim | Sim | `Source: World Bank Open Data (CC BY 4.0)` | PostgreSQL + Redis (6h / anual) |
+| **BCB — SGS IC-Br** | `bcb-icbr` | Commodities (Índices Oficiais Mensais) | ODbL 1.0 (Dados Abertos BCB) | Não | Sim | Sim | `Fonte: Banco Central do Brasil — Índice de Commodities Brasil (IC-Br)` | PostgreSQL + Redis (6h / mensal) |
+| **IBGE Serviço de Dados** | `ibge-calendar` | Calendário Econômico Oficial (BR) | Dados Abertos Governo Federal (Decreto nº 8.777/2016) | Não | Sim | Sim | `Fonte: IBGE — Serviço de Dados (Calendário Oficial)` | PostgreSQL + Redis (2h) |
 
 ---
 
-## 3. Conditionally Eligible / Deferred Providers (Pending Credentials or Licensing)
+## 2. Provedores com Adapter Implementado sob Feature Flag / Governança de Licença
 
-Per engineering policy, Aurora FX **never exposes simulated market quotes or unauthorized scrapers** for asset classes awaiting credentials or commercial licensing:
+| Provedor | Slug | Domínio | Estado Padrão | Bloqueio Real / Requisito | Variáveis de Configuração |
+| --- | --- | --- | --- | --- | --- |
+| **CoinGecko API** | `coingecko` | Criptomoedas | `CredentialRequired` | Plano Demo gratuito exige chave `x-cg-demo-api-key` (10.000 créditos/mês) + atribuição obrigatória (`Data powered by CoinGecko`); redistribuição comercial em escala requer plano pago. | `Providers__CoinGecko__Enabled`, `Providers__CoinGecko__ApiKey` |
+| **U.S. EIA API v2** | `eia` | Commodities Spot (WTI, Brent, Henry Hub) | `CredentialRequired` | Domínio público (Governo dos EUA), gratuito com chave de registro obrigatória e atribuição sem uso de logotipo. | `Providers__Eia__Enabled`, `Providers__Eia__ApiKey` |
+| **brapi.dev** | `brapi` | Ações Brasileiras / B3 | `LicenseRestricted` | Plano gratuito proíbe redistribuição e exibição pública em portal de produção (1 req simultânea, 1 ativo/chamada); exige plano comercial + licenciamento B3. | `Providers__Brapi__Enabled`, `Providers__Brapi__ApiKey` |
+| **Alpha Vantage** | `alpha-vantage` | Ações Internacionais | `LicenseRestricted` | EULA do plano gratuito (25 req/dia) proíbe exibição pública/redistribuição para terceiros; exige licença comercial (Nasdaq/FINRA/SEC). Twelve Data possui restrição equivalente no plano Basic. | `Providers__AlphaVantage__Enabled`, `Providers__AlphaVantage__ApiKey` |
+| **Índices Oficiais (B3 / S&P / Nasdaq)** | `market-indices-licensed` | Índices de Mercado | `LicenseRestricted` | Sem fonte gratuita legalmente autorizada para exibição pública de IBOV, S&P 500, Dow Jones e Nasdaq. | Contrato de market data licenciado |
 
-| Candidate | Asset Class | Finding from Official Documentation | Status & Condition to Enable |
-| :--- | :--- | :--- | :--- |
-| **CoinGecko Demo API** (`https://api.coingecko.com/api/v3`) | Cryptocurrencies | Keyless tier is throttled to ~5 req/min per shared IP; free Demo plan (10,000 calls/month) requires `x-cg-demo-api-key`, **mandatory logo + hyperlink attribution**, and **prohibits raw API redistribution** | **Deferred until Etapa 03 / API key provisioning**: owner provides `COINGECKO_DEMO_API_KEY` via secret store and UI displays mandatory CoinGecko attribution badge |
-| **brapi** (`https://brapi.dev`) | Brazilian Equities & Indices (B3) | Keyless access only covers 4 test tickers (`PETR4`, `MGLU3`, `VALE3`, `ITUB4`); free plan is capped at 1,000 req/month (1 ticker/req, ~30m delay) and **strictly prohibits redistribution / wrapper proxy APIs** | **Deferred / Restricted**: requires `BRAPI_TOKEN` + legal confirmation that cached portal views comply with brapi non-proxy terms, or selection of an official B3/licensed market data vendor |
-| **International Equities, Global Indices & Commodities** (e.g., Twelve Data, Finnhub, Polygon, FRED) | US/Global Equities, Indices, Commodities | All legitimate REST providers require registered API keys and impose strict display/redistribution tiers on exchange-licensed market data | **Deferred**: unified domain contracts (`AssetClass`, `AssetIdentifier`, `MarketQuote`) are modeled in `Aurora.Domain`, while HTTP endpoints remain unpublished until an authorized provider key and license are provisioned |
+---
+
+## 3. Consulta em Tempo de Execução
+
+O estado operacional completo de todos os provedores pode ser consultado em:
+
+- `GET /api/v1/providers`
