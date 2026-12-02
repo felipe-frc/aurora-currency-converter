@@ -11,7 +11,10 @@ namespace Aurora.Infrastructure.Providers;
 
 public sealed class CoinGeckoCryptoProvider : IMarketAssetProvider
 {
-    private const string AttributionText = "Data powered by CoinGecko";
+    private const string AttributionText = "Data powered by CoinGecko (Demo API)";
+    private static int _monthlyCallsUsed;
+    private static int _budgetMonth = DateTime.UtcNow.Month;
+
     private readonly HttpClient _httpClient;
     private readonly ProviderOptions _options;
     private readonly IFinancialTelemetry _telemetry;
@@ -28,23 +31,41 @@ public sealed class CoinGeckoCryptoProvider : IMarketAssetProvider
 
     public string ProviderSlug => "coingecko";
     public string MarketCategory => "crypto";
-    public bool IsEnabled => _options.CoinGecko.Enabled && !string.IsNullOrWhiteSpace(_options.CoinGecko.ApiKey);
+    public bool IsEnabled => _options.CoinGecko.IsOperational;
 
     public ProviderGovernanceInfo GovernanceInfo => new(
         ProviderSlug,
-        "CoinGecko API",
+        "CoinGecko Demo API",
         MarketCategory,
         IsEnabled ? ProviderOperationalState.Active : ProviderOperationalState.CredentialRequired,
         RequiresApiKey: true,
         AllowsPublicDisplay: true,
         AllowsRedistribution: false,
-        LicenseSummary: "CoinGecko Demo Plan (gratuito com atribuição obrigatória) / Planos pagos para redistribuição comercial em escala",
+        LicenseSummary: "CoinGecko Demo Plan (gratuito com atribuição obrigatória; uso educacional/prototipagem; redistribuição comercial requer plano pago)",
         AttributionText: AttributionText,
         DocumentationUrl: "https://docs.coingecko.com/reference/introduction",
-        RateLimitSummary: "Demo: até 30–100 req/min e 10.000 créditos/mês (chave x-cg-demo-api-key)",
+        RateLimitSummary: $"Demo: até 100 req/min e orçamento controlado de {_options.CoinGeckoMonthlyCreditBudget:N0}/10.000 créditos/mês",
         UnavailabilityReason: IsEnabled
             ? null
-            : "CoinGecko Demo API key (Providers:CoinGecko:ApiKey) não configurada ou feature flag desabilitada.");
+            : "Chave CoinGecko Demo ausente ou inválida (Providers:CoinGecko:ApiKey). Regrave com scripts/Save-AuroraSecret.ps1 -Provider CoinGecko.");
+
+    private void ReserveMonthlyCredit()
+    {
+        var currentMonth = DateTime.UtcNow.Month;
+        if (Interlocked.Exchange(ref _budgetMonth, currentMonth) != currentMonth)
+        {
+            Interlocked.Exchange(ref _monthlyCallsUsed, 0);
+        }
+
+        var used = Interlocked.Increment(ref _monthlyCallsUsed);
+        if (used > _options.CoinGeckoMonthlyCreditBudget)
+        {
+            throw new ExternalProviderException(
+                "CoinGecko",
+                ExternalProviderErrorCode.RateLimited,
+                "Monthly CoinGecko Demo API credit budget reached.");
+        }
+    }
 
     public async Task<IReadOnlyList<MarketAssetSnapshot>> FetchQuotesAsync(
         IReadOnlyCollection<string>? symbols,
@@ -55,14 +76,16 @@ public sealed class CoinGeckoCryptoProvider : IMarketAssetProvider
             return [];
         }
 
+        ReserveMonthlyCredit();
+
         var ids = symbols is { Count: > 0 }
             ? string.Join(',', symbols.Select(s => Uri.EscapeDataString(s.Trim().ToLowerInvariant())))
-            : "bitcoin,ethereum,solana,binancecoin,ripple,cardano,chainlink,usd-coin";
+            : "bitcoin,ethereum,solana,binancecoin,ripple,cardano,chainlink,usd-coin,polkadot,avalanche-2";
 
         using var request = new HttpRequestMessage(
             HttpMethod.Get,
-            $"coins/markets?vs_currency=usd&ids={ids}&order=market_cap_desc&per_page=20&page=1&sparkline=false&price_change_percentage=24h");
-        request.Headers.Add("x-cg-demo-api-key", _options.CoinGecko.ApiKey);
+            $"coins/markets?vs_currency=usd&ids={ids}&order=market_cap_desc&per_page=25&page=1&sparkline=false&price_change_percentage=24h");
+        request.Headers.Add("x-cg-demo-api-key", _options.CoinGecko.ApiKey!.Trim());
 
         var sw = Stopwatch.StartNew();
         using var response = await _httpClient.SendAsync(request, cancellationToken);
@@ -152,7 +175,7 @@ public sealed class BrapiEquityProvider : IMarketAssetProvider
 
     public string ProviderSlug => "brapi";
     public string MarketCategory => "br-equities";
-    public bool IsEnabled => _options.Brapi.Enabled && !string.IsNullOrWhiteSpace(_options.Brapi.ApiKey);
+    public bool IsEnabled => _options.Brapi.IsOperational;
 
     public ProviderGovernanceInfo GovernanceInfo => new(
         ProviderSlug,
@@ -162,13 +185,13 @@ public sealed class BrapiEquityProvider : IMarketAssetProvider
         RequiresApiKey: true,
         AllowsPublicDisplay: false,
         AllowsRedistribution: false,
-        LicenseSummary: "Plano gratuito restrito a testes/MVP; redistribuição e portal público exigem plano comercial e licenciamento B3",
-        AttributionText: "Dados B3 via brapi.dev (uso condicionado à licença comercial)",
+        LicenseSummary: "Plano gratuito restrito a testes/MVP; visualização pública de ações B3 atendida por TradingView Widgets + CVM Dados Abertos",
+        AttributionText: "Visualização pública via TradingView Widgets; cadastro corporativo via CVM Dados Abertos",
         DocumentationUrl: "https://brapi.dev/docs",
-        RateLimitSummary: "Gratuito: 1 requisição simultânea, 1 ativo/chamada, histórico 3 meses",
+        RateLimitSummary: "Gratuito: 1 requisição simultânea, 1 ativo/chamada",
         UnavailabilityReason: IsEnabled
             ? null
-            : "Módulo indisponível: plano gratuito brapi.dev proíbe redistribuição/exibição pública em produção e exige token autorizado (Providers:Brapi:ApiKey).");
+            : "Feed REST de cotações B3 requer licença comercial. Utilize os widgets oficiais do TradingView e o cadastro oficial da CVM disponíveis nesta página.");
 
     public Task<IReadOnlyList<MarketAssetSnapshot>> FetchQuotesAsync(
         IReadOnlyCollection<string>? symbols,
@@ -194,7 +217,7 @@ public sealed class AlphaVantageEquityProvider : IMarketAssetProvider
 
     public string ProviderSlug => "alpha-vantage";
     public string MarketCategory => "global-equities";
-    public bool IsEnabled => _options.AlphaVantage.Enabled && !string.IsNullOrWhiteSpace(_options.AlphaVantage.ApiKey);
+    public bool IsEnabled => _options.AlphaVantage.IsOperational;
 
     public ProviderGovernanceInfo GovernanceInfo => new(
         ProviderSlug,
@@ -204,13 +227,13 @@ public sealed class AlphaVantageEquityProvider : IMarketAssetProvider
         RequiresApiKey: true,
         AllowsPublicDisplay: false,
         AllowsRedistribution: false,
-        LicenseSummary: "Plano gratuito restrito a uso pessoal não-comercial; exibição pública/redistribuição exige licença comercial (Nasdaq/FINRA/SEC)",
-        AttributionText: "Market data via Alpha Vantage (commercial redistribution license required)",
+        LicenseSummary: "Plano gratuito restrito a uso pessoal; visualização pública atendida por TradingView Widgets + fundamentos XBRL da SEC EDGAR",
+        AttributionText: "Visualização pública via TradingView Widgets; fundamentos via SEC EDGAR",
         DocumentationUrl: "https://www.alphavantage.co/documentation/",
         RateLimitSummary: "Gratuito: 25 req/dia (uso pessoal)",
         UnavailabilityReason: IsEnabled
             ? null
-            : "Módulo indisponível: termos da Alpha Vantage e Twelve Data proíbem exibição pública no plano gratuito sem licença comercial de bolsa.");
+            : "Feed REST de ações globais exige licença comercial de bolsa. Utilize os widgets oficiais do TradingView e os fundamentos oficiais SEC EDGAR disponíveis nesta página.");
 
     public Task<IReadOnlyList<MarketAssetSnapshot>> FetchQuotesAsync(
         IReadOnlyCollection<string>? symbols,
@@ -233,17 +256,17 @@ public sealed class MarketIndicesGatedProvider : IMarketAssetProvider
 
     public ProviderGovernanceInfo GovernanceInfo => new(
         ProviderSlug,
-        "B3 / S&P / Nasdaq Indices",
+        "Índices Globais (TradingView Widgets)",
         MarketCategory,
         ProviderOperationalState.LicenseRestricted,
-        RequiresApiKey: true,
+        RequiresApiKey: false,
         AllowsPublicDisplay: false,
         AllowsRedistribution: false,
-        LicenseSummary: "Índices oficiais (IBOV, S&P 500, Dow Jones, Nasdaq) exigem licenciamento de redistribuição das bolsas/provedores",
-        AttributionText: "Licenciamento de índices pendente",
-        DocumentationUrl: "https://www.b3.com.br/pt_br/market-data-e-indices/",
-        RateLimitSummary: "Requer contrato de market data / provedor autorizado",
-        UnavailabilityReason: "Módulo indisponível: cotações públicas de índices (IBOV, S&P 500, Nasdaq) não possuem fonte gratuita com autorização de redistribuição pública.");
+        LicenseSummary: "Feeds REST de índices (IBOV, S&P 500, Dow Jones, Nasdaq) exigem contrato comercial; exibição pública atendida pelos widgets oficiais TradingView",
+        AttributionText: "Exibição pública autorizada via TradingView Widgets",
+        DocumentationUrl: "https://www.tradingview.com/widget/",
+        RateLimitSummary: "Widget oficial em tempo de exibição (sem persistência em banco/cache)",
+        UnavailabilityReason: "Feed REST de índices exige licença comercial. Visualize IBOV, S&P 500, Nasdaq e Dow Jones nos widgets oficiais do TradingView nesta página.");
 
     public Task<IReadOnlyList<MarketAssetSnapshot>> FetchQuotesAsync(
         IReadOnlyCollection<string>? symbols,
@@ -258,50 +281,6 @@ public sealed class MarketIndicesGatedProvider : IMarketAssetProvider
         Task.FromResult<IReadOnlyList<MarketOhlcBar>>([]);
 }
 
-public sealed class EiaCommodityProvider : ICommodityProvider
-{
-    private readonly ProviderOptions _options;
-
-    private static readonly IReadOnlyList<CommoditySeriesDescriptor> Catalog =
-    [
-        new("EIA_WTI_SPOT", "CMDTY:US:WTI_SPOT", "PET.RWTC.D", "Petróleo WTI (Spot EIA)", "WTI Crude Oil Spot (EIA)", "Energy", "USD/barril", "USD", "Spot", DataGranularity.Daily, "EIA", "Source: U.S. Energy Information Administration (EIA)"),
-        new("EIA_BRENT_SPOT", "CMDTY:EU:BRENT_SPOT", "PET.RBRTE.D", "Petróleo Brent (Spot EIA)", "Brent Crude Oil Spot (EIA)", "Energy", "USD/barril", "USD", "Spot", DataGranularity.Daily, "EIA", "Source: U.S. Energy Information Administration (EIA)"),
-        new("EIA_HENRY_HUB_GAS", "CMDTY:US:HENRY_HUB", "NG.RNGWHHD.D", "Gás Natural Henry Hub (Spot EIA)", "Henry Hub Natural Gas Spot (EIA)", "Energy", "USD/MMBtu", "USD", "Spot", DataGranularity.Daily, "EIA", "Source: U.S. Energy Information Administration (EIA)"),
-    ];
-
-    public EiaCommodityProvider(IOptions<ProviderOptions> options)
-    {
-        _options = options.Value;
-    }
-
-    public string ProviderSlug => "eia";
-    public bool IsEnabled => _options.Eia.Enabled && !string.IsNullOrWhiteSpace(_options.Eia.ApiKey);
-    public IReadOnlyCollection<CommoditySeriesDescriptor> SupportedSeries => Catalog;
-
-    public ProviderGovernanceInfo GovernanceInfo => new(
-        ProviderSlug,
-        "U.S. Energy Information Administration (EIA)",
-        "commodities",
-        IsEnabled ? ProviderOperationalState.Active : ProviderOperationalState.CredentialRequired,
-        RequiresApiKey: true,
-        AllowsPublicDisplay: true,
-        AllowsRedistribution: true,
-        LicenseSummary: "Domínio Público (Governo Federal dos EUA) com atribuição obrigatória e sem uso do logotipo",
-        AttributionText: "Source: U.S. Energy Information Administration (EIA)",
-        DocumentationUrl: "https://www.eia.gov/opendata/documentation.php",
-        RateLimitSummary: "Gratuito com chave de registro (5.000 linhas/requisição)",
-        UnavailabilityReason: IsEnabled
-            ? null
-            : "Séries spot de Petróleo WTI/Brent e Gás Natural via EIA aguardam chave gratuita (Providers:Eia:ApiKey). Séries mensais oficiais IC-Br (BCB) estão ativas.");
-
-    public Task<IReadOnlyList<CommodityObservation>> FetchObservationsAsync(
-        string commodityCode,
-        DateOnly fromDate,
-        DateOnly toDate,
-        CancellationToken cancellationToken) =>
-        Task.FromResult<IReadOnlyList<CommodityObservation>>([]);
-}
-
 public sealed class ProviderGovernanceRegistry : IProviderGovernanceRegistry
 {
     private readonly IReadOnlyList<ProviderGovernanceInfo> _providers;
@@ -309,62 +288,21 @@ public sealed class ProviderGovernanceRegistry : IProviderGovernanceRegistry
     public ProviderGovernanceRegistry(
         IEnumerable<ICommodityProvider> commodityProviders,
         IEnumerable<IEconomicCalendarProvider> calendarProviders,
-        IEnumerable<IMarketAssetProvider> marketProviders)
+        IEnumerable<IMarketAssetProvider> marketProviders,
+        BlsEconomicIndicatorProvider blsProvider,
+        BeaEconomicIndicatorProvider beaProvider)
     {
         var list = new List<ProviderGovernanceInfo>
         {
-            new(
-                "frankfurter-ecb",
-                "ECB / Frankfurter v2",
-                "fx",
-                ProviderOperationalState.Active,
-                false,
-                true,
-                true,
-                "MIT / European Central Bank Reference Rates",
-                "Reference rates via Frankfurter / European Central Bank",
-                "https://frankfurter.dev/docs",
-                "Sem chave; cache em PostgreSQL + Redis",
-                null),
-            new(
-                "bcb-ptax",
-                "Banco Central do Brasil — PTAX",
-                "fx",
-                ProviderOperationalState.Active,
-                false,
-                true,
-                true,
-                "ODbL 1.0 — Dados Abertos BCB",
-                "Fonte: Banco Central do Brasil — PTAX (Dados Abertos)",
-                "https://olinda.bcb.gov.br/olinda/servico/PTAX/versao/v1/documentacao",
-                "Sem chave; cache em PostgreSQL + Redis",
-                null),
-            new(
-                "bcb-sgs",
-                "Banco Central do Brasil — SGS",
-                "economics",
-                ProviderOperationalState.Active,
-                false,
-                true,
-                true,
-                "ODbL 1.0 — Dados Abertos BCB",
-                "Fonte: Banco Central do Brasil — SGS (Dados Abertos)",
-                "https://dadosabertos.bcb.gov.br",
-                "Sem chave; 9 séries oficiais cacheadas em PostgreSQL + Redis",
-                null),
-            new(
-                "world-bank",
-                "World Bank Open Data API v2",
-                "economics",
-                ProviderOperationalState.Active,
-                false,
-                true,
-                true,
-                "CC BY 4.0 (com termos de resolução de disputas do Banco Mundial)",
-                "Source: World Bank Open Data (CC BY 4.0)",
-                "https://datahelpdesk.worldbank.org/knowledgebase/articles/889392",
-                "Sem chave; séries macro internacionais (EUA/Zona do Euro)",
-                null),
+            new("frankfurter-ecb", "ECB / Frankfurter v2", "fx", ProviderOperationalState.Active, false, true, true, "MIT / European Central Bank Reference Rates", "Reference rates via Frankfurter / European Central Bank", "https://frankfurter.dev/docs", "Sem chave; cache em PostgreSQL + Redis", null),
+            new("bcb-ptax", "Banco Central do Brasil — PTAX", "fx", ProviderOperationalState.Active, false, true, true, "ODbL 1.0 — Dados Abertos BCB", "Fonte: Banco Central do Brasil — PTAX (Dados Abertos)", "https://olinda.bcb.gov.br/olinda/servico/PTAX/versao/v1/documentacao", "Sem chave; cache em PostgreSQL + Redis", null),
+            new("bcb-sgs", "Banco Central do Brasil — SGS", "economics", ProviderOperationalState.Active, false, true, true, "ODbL 1.0 — Dados Abertos BCB", "Fonte: Banco Central do Brasil — SGS (Dados Abertos)", "https://dadosabertos.bcb.gov.br", "Sem chave; 9 séries oficiais cacheadas em PostgreSQL + Redis", null),
+            new("ecb-data", "European Central Bank (ECB Data Portal)", "economics", ProviderOperationalState.Active, false, true, true, "ECB Open Data (sem chave)", "Source: European Central Bank (ECB Data Portal)", "https://data.ecb.europa.eu/", "Sem chave; taxas básicas da Zona do Euro (MRO/DFR)", null),
+            new("world-bank", "World Bank Open Data API v2", "economics", ProviderOperationalState.Active, false, true, true, "CC BY 4.0 (+ termos de resolução de disputas)", "Source: World Bank Open Data (CC BY 4.0)", "https://datahelpdesk.worldbank.org/knowledgebase/articles/889392", "Sem chave; séries macro internacionais", null),
+            new("sec-edgar", "SEC EDGAR — Company Facts XBRL", "fundamentals", ProviderOperationalState.Active, false, true, true, "Domínio Público (U.S. SEC)", "Source: U.S. SEC EDGAR — Company Facts XBRL", "https://www.sec.gov/edgar/sec-api-documentation", "Sem chave; User-Agent identificado, cache de 12h", null),
+            new("cvm-open-data", "CVM — Portal de Dados Abertos", "fundamentals", ProviderOperationalState.Active, false, true, true, "Dados Abertos Governo Federal (Decreto nº 8.777/2016)", "Fonte: CVM — Portal de Dados Abertos", "https://dados.cvm.gov.br/", "Sem chave; cadastro de companhias abertas cacheado 24h", null),
+            blsProvider.GovernanceInfo,
+            beaProvider.GovernanceInfo,
         };
 
         list.AddRange(commodityProviders.Select(p => p.GovernanceInfo));

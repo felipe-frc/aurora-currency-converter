@@ -109,6 +109,8 @@ public sealed class EfPlatformDataStore : IPlatformDataStore
             if (lookup.TryGetValue(key, out var entity))
             {
                 entity.Value = obs.Value;
+                entity.Currency = obs.Currency;
+                entity.Unit = obs.Unit;
                 entity.IngestedAtUtc = obs.IngestedAtUtc;
                 entity.Attribution = obs.Attribution;
             }

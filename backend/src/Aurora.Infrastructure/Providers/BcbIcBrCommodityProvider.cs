@@ -17,10 +17,10 @@ public sealed class BcbIcBrCommodityProvider : ICommodityProvider
 
     private static readonly IReadOnlyList<CommoditySeriesDescriptor> Catalog =
     [
-        new("ICBR_TOTAL", "CMDTY:BR:ICBR_TOTAL", "27574", "Índice de Commodities Brasil (IC-Br Total)", "Brazil Commodity Index (IC-Br Total)", "Composite", "Índice (Base Dez/2005=100)", "BRL", "ReferenceIndex", DataGranularity.Monthly, ProviderDisplayName, AttributionText),
-        new("ICBR_AGRO", "CMDTY:BR:ICBR_AGRO", "27575", "IC-Br Agropecuária (Soja, Milho, Café, Boi, Algodão)", "IC-Br Agriculture (Soy, Corn, Coffee, Cattle, Cotton)", "Agriculture", "Índice (Base Dez/2005=100)", "BRL", "ReferenceIndex", DataGranularity.Monthly, ProviderDisplayName, AttributionText),
-        new("ICBR_METAL", "CMDTY:BR:ICBR_METAL", "27576", "IC-Br Metais (Ouro, Minério de Ferro, Cobre, Alumínio)", "IC-Br Metals (Gold, Iron Ore, Copper, Aluminum)", "Metals", "Índice (Base Dez/2005=100)", "BRL", "ReferenceIndex", DataGranularity.Monthly, ProviderDisplayName, AttributionText),
-        new("ICBR_ENERGY", "CMDTY:BR:ICBR_ENERGY", "27577", "IC-Br Energia (Petróleo Brent, Gás Natural, Carvão)", "IC-Br Energy (Brent Oil, Natural Gas, Coal)", "Energy", "Índice (Base Dez/2005=100)", "BRL", "ReferenceIndex", DataGranularity.Monthly, ProviderDisplayName, AttributionText),
+        new("ICBR_TOTAL", "CMDTY:BR:ICBR_TOTAL", "27574", "Índice de Commodities Brasil (IC-Br Total)", "Brazil Commodity Index (IC-Br Total)", "Composite", "Pontos (Base Dez/2005=100, cesta em BRL)", "INDEX", "ReferenceIndex", DataGranularity.Monthly, ProviderDisplayName, AttributionText),
+        new("ICBR_AGRO", "CMDTY:BR:ICBR_AGRO", "27575", "IC-Br Agropecuária (Soja, Milho, Café, Boi, Algodão)", "IC-Br Agriculture (Soy, Corn, Coffee, Cattle, Cotton)", "Agriculture", "Pontos (Base Dez/2005=100, cesta em BRL)", "INDEX", "ReferenceIndex", DataGranularity.Monthly, ProviderDisplayName, AttributionText),
+        new("ICBR_METAL", "CMDTY:BR:ICBR_METAL", "27576", "IC-Br Metais (Ouro, Minério de Ferro, Cobre, Alumínio)", "IC-Br Metals (Gold, Iron Ore, Copper, Aluminum)", "Metals", "Pontos (Base Dez/2005=100, cesta em BRL)", "INDEX", "ReferenceIndex", DataGranularity.Monthly, ProviderDisplayName, AttributionText),
+        new("ICBR_ENERGY", "CMDTY:BR:ICBR_ENERGY", "27577", "IC-Br Energia (Petróleo Brent, Gás Natural, Carvão)", "IC-Br Energy (Brent Oil, Natural Gas, Coal)", "Energy", "Pontos (Base Dez/2005=100, cesta em BRL)", "INDEX", "ReferenceIndex", DataGranularity.Monthly, ProviderDisplayName, AttributionText),
     ];
 
     private readonly HttpClient _httpClient;

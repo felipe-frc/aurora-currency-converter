@@ -7,6 +7,32 @@ public sealed class GatedProviderSettings
     public bool Enabled { get; set; }
     public string? ApiKey { get; set; }
     public string? BaseUrl { get; set; }
+
+    public bool HasWellFormedApiKey()
+    {
+        if (string.IsNullOrWhiteSpace(ApiKey))
+        {
+            return false;
+        }
+
+        var trimmed = ApiKey.Trim();
+        if (trimmed.Length < 8)
+        {
+            return false;
+        }
+
+        foreach (var ch in trimmed)
+        {
+            if (char.IsControl(ch))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    public bool IsOperational => Enabled && HasWellFormedApiKey();
 }
 
 public sealed class ProviderOptions : IValidatableObject
@@ -27,6 +53,15 @@ public sealed class ProviderOptions : IValidatableObject
 
     [Required]
     public string IbgeCalendarBaseUrl { get; set; } = "https://servicodados.ibge.gov.br/api/v3";
+
+    [Required]
+    public string EcbDataBaseUrl { get; set; } = "https://data-api.ecb.europa.eu/service/data";
+
+    [Required]
+    public string SecEdgarBaseUrl { get; set; } = "https://data.sec.gov";
+
+    [Required]
+    public string CvmOpenDataBaseUrl { get; set; } = "https://dados.cvm.gov.br";
 
     public GatedProviderSettings CoinGecko { get; set; } = new()
     {
@@ -52,6 +87,18 @@ public sealed class ProviderOptions : IValidatableObject
         BaseUrl = "https://api.eia.gov/v2",
     };
 
+    public GatedProviderSettings Bls { get; set; } = new()
+    {
+        Enabled = false,
+        BaseUrl = "https://api.bls.gov/publicAPI/v2",
+    };
+
+    public GatedProviderSettings Bea { get; set; } = new()
+    {
+        Enabled = false,
+        BaseUrl = "https://apps.bea.gov/api",
+    };
+
     [Range(1, 60)]
     public int AttemptTimeoutSeconds { get; set; } = 6;
 
@@ -60,6 +107,9 @@ public sealed class ProviderOptions : IValidatableObject
 
     [Range(1, 32)]
     public int MaxConcurrentRequestsPerProvider { get; set; } = 8;
+
+    [Range(100, 10_000)]
+    public int CoinGeckoMonthlyCreditBudget { get; set; } = 9_000;
 
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {
@@ -70,10 +120,15 @@ public sealed class ProviderOptions : IValidatableObject
             (nameof(BcbPtaxBaseUrl), BcbPtaxBaseUrl),
             (nameof(WorldBankBaseUrl), WorldBankBaseUrl),
             (nameof(IbgeCalendarBaseUrl), IbgeCalendarBaseUrl),
+            (nameof(EcbDataBaseUrl), EcbDataBaseUrl),
+            (nameof(SecEdgarBaseUrl), SecEdgarBaseUrl),
+            (nameof(CvmOpenDataBaseUrl), CvmOpenDataBaseUrl),
             ("CoinGecko.BaseUrl", CoinGecko.BaseUrl),
             ("Brapi.BaseUrl", Brapi.BaseUrl),
             ("AlphaVantage.BaseUrl", AlphaVantage.BaseUrl),
             ("Eia.BaseUrl", Eia.BaseUrl),
+            ("Bls.BaseUrl", Bls.BaseUrl),
+            ("Bea.BaseUrl", Bea.BaseUrl),
         };
 
         foreach (var (name, rawUrl) in urlsToValidate)

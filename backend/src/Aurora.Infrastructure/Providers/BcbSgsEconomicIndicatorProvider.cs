@@ -50,74 +50,97 @@ public sealed class BcbSgsEconomicIndicatorProvider : IEconomicIndicatorProvider
         var descriptor = Catalog.FirstOrDefault(c => string.Equals(c.IndicatorCode, indicatorCode, StringComparison.OrdinalIgnoreCase))
             ?? throw new ExternalProviderException(ProviderDisplayName, ExternalProviderErrorCode.UnsupportedSymbol, $"Unsupported BCB SGS indicator: {indicatorCode}");
 
+        var effectiveFrom = descriptor.Frequency == DataGranularity.Historical && fromDate > toDate.AddYears(-5)
+            ? toDate.AddYears(-5)
+            : fromDate;
+
         var relativePath =
-            $"dados/serie/bcdata.sgs.{Uri.EscapeDataString(descriptor.SourceSeriesCode)}/dados?formato=json&dataInicial={fromDate:dd/MM/yyyy}&dataFinal={toDate:dd/MM/yyyy}";
+            $"dados/serie/bcdata.sgs.{Uri.EscapeDataString(descriptor.SourceSeriesCode)}/dados?formato=json&dataInicial={effectiveFrom:dd/MM/yyyy}&dataFinal={toDate:dd/MM/yyyy}";
 
         var sw = Stopwatch.StartNew();
         try
         {
             using var response = await _httpClient.GetAsync(relativePath, cancellationToken);
-            if (!response.IsSuccessStatusCode)
+            HttpResponseMessage activeResponse = response;
+            HttpResponseMessage? fallbackResponse = null;
+
+            if (response.StatusCode == HttpStatusCode.NotFound)
             {
-                sw.Stop();
-                _telemetry.RecordProviderCall(ProviderSlug, $"http_{(int)response.StatusCode}", sw.Elapsed.TotalMilliseconds);
-                var code = response.StatusCode == HttpStatusCode.TooManyRequests
-                    ? ExternalProviderErrorCode.RateLimited
-                    : ExternalProviderErrorCode.UpstreamUnavailable;
-                throw new ExternalProviderException(ProviderDisplayName, code, $"BCB SGS returned HTTP {(int)response.StatusCode}.", (int)response.StatusCode);
+                // BCB SGS returns HTTP 404 when no observation falls inside a narrow date window (e.g. annual series 7326).
+                fallbackResponse = await _httpClient.GetAsync(
+                    $"dados/serie/bcdata.sgs.{Uri.EscapeDataString(descriptor.SourceSeriesCode)}/dados/ultimos/10?formato=json",
+                    cancellationToken);
+                activeResponse = fallbackResponse;
             }
 
-            await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
-            List<SgsPointDto>? points;
             try
             {
-                points = await JsonSerializer.DeserializeAsync<List<SgsPointDto>>(stream, JsonOptions, cancellationToken);
-            }
-            catch (JsonException ex)
-            {
-                sw.Stop();
-                _telemetry.RecordProviderCall(ProviderSlug, "invalid_json", sw.Elapsed.TotalMilliseconds);
-                throw new ExternalProviderException(ProviderDisplayName, ExternalProviderErrorCode.InvalidPayload, "BCB SGS returned invalid JSON.", null, ex);
-            }
-
-            if (points is null || points.Count == 0)
-            {
-                sw.Stop();
-                _telemetry.RecordProviderCall(ProviderSlug, "empty", sw.Elapsed.TotalMilliseconds);
-                return [];
-            }
-
-            var ingestedAt = DateTimeOffset.UtcNow;
-            var observations = new List<EconomicIndicatorObservation>(points.Count);
-            foreach (var point in points)
-            {
-                if (string.IsNullOrWhiteSpace(point.Data) ||
-                    string.IsNullOrWhiteSpace(point.Valor) ||
-                    !DateOnly.TryParseExact(point.Data.Trim(), "dd/MM/yyyy", CultureInfo.InvariantCulture, DateTimeStyles.None, out var refDate) ||
-                    !decimal.TryParse(point.Valor.Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out var numericVal))
+                if (!activeResponse.IsSuccessStatusCode)
                 {
-                    continue;
+                    sw.Stop();
+                    _telemetry.RecordProviderCall(ProviderSlug, $"http_{(int)activeResponse.StatusCode}", sw.Elapsed.TotalMilliseconds);
+                    var code = activeResponse.StatusCode == HttpStatusCode.TooManyRequests
+                        ? ExternalProviderErrorCode.RateLimited
+                        : ExternalProviderErrorCode.UpstreamUnavailable;
+                    throw new ExternalProviderException(ProviderDisplayName, code, $"BCB SGS returned HTTP {(int)activeResponse.StatusCode}.", (int)activeResponse.StatusCode);
                 }
 
-                observations.Add(new EconomicIndicatorObservation(
-                    descriptor.IndicatorCode,
-                    descriptor.SourceSeriesCode,
-                    descriptor.CountryCode,
-                    descriptor.NamePtBr,
-                    descriptor.NameEnUs,
-                    descriptor.Unit,
-                    descriptor.Frequency,
-                    descriptor.TimeZoneId,
-                    numericVal,
-                    refDate,
-                    ingestedAt,
-                    descriptor.Provider,
-                    descriptor.Attribution));
-            }
+                await using var stream = await activeResponse.Content.ReadAsStreamAsync(cancellationToken);
+                List<SgsPointDto>? points;
+                try
+                {
+                    points = await JsonSerializer.DeserializeAsync<List<SgsPointDto>>(stream, JsonOptions, cancellationToken);
+                }
+                catch (JsonException ex)
+                {
+                    sw.Stop();
+                    _telemetry.RecordProviderCall(ProviderSlug, "invalid_json", sw.Elapsed.TotalMilliseconds);
+                    throw new ExternalProviderException(ProviderDisplayName, ExternalProviderErrorCode.InvalidPayload, "BCB SGS returned invalid JSON.", null, ex);
+                }
 
-            sw.Stop();
-            _telemetry.RecordProviderCall(ProviderSlug, "ok", sw.Elapsed.TotalMilliseconds);
-            return observations;
+                if (points is null || points.Count == 0)
+                {
+                    sw.Stop();
+                    _telemetry.RecordProviderCall(ProviderSlug, "empty", sw.Elapsed.TotalMilliseconds);
+                    return [];
+                }
+
+                var ingestedAt = DateTimeOffset.UtcNow;
+                var observations = new List<EconomicIndicatorObservation>(points.Count);
+                foreach (var point in points)
+                {
+                    if (string.IsNullOrWhiteSpace(point.Data) ||
+                        string.IsNullOrWhiteSpace(point.Valor) ||
+                        !DateOnly.TryParseExact(point.Data.Trim(), "dd/MM/yyyy", CultureInfo.InvariantCulture, DateTimeStyles.None, out var refDate) ||
+                        !decimal.TryParse(point.Valor.Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out var numericVal))
+                    {
+                        continue;
+                    }
+
+                    observations.Add(new EconomicIndicatorObservation(
+                        descriptor.IndicatorCode,
+                        descriptor.SourceSeriesCode,
+                        descriptor.CountryCode,
+                        descriptor.NamePtBr,
+                        descriptor.NameEnUs,
+                        descriptor.Unit,
+                        descriptor.Frequency,
+                        descriptor.TimeZoneId,
+                        numericVal,
+                        refDate,
+                        ingestedAt,
+                        descriptor.Provider,
+                        descriptor.Attribution));
+                }
+
+                sw.Stop();
+                _telemetry.RecordProviderCall(ProviderSlug, "ok", sw.Elapsed.TotalMilliseconds);
+                return observations;
+            }
+            finally
+            {
+                fallbackResponse?.Dispose();
+            }
         }
         catch (ExternalProviderException)
         {

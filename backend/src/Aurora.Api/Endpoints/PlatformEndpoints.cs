@@ -8,6 +8,7 @@ using Aurora.Domain.Common;
 using Aurora.Domain.FinancialCalculators;
 using Aurora.Domain.MarketData;
 using Aurora.Domain.ValueObjects;
+using Aurora.Infrastructure.Providers;
 
 namespace Aurora.Api.Endpoints;
 
@@ -21,6 +22,32 @@ public static class PlatformEndpoints
                 .Select(MapProvider)
                 .ToArray();
             return Results.Ok(new ProvidersGovernanceResponseDto(providers));
+        });
+
+        v1.MapGet("/fundamentals/us", () => Results.Ok(new { supportedSymbols = SecEdgarFundamentalsProvider.SupportedSymbols }));
+
+        v1.MapGet("/fundamentals/us/{symbol}", async (
+            string symbol,
+            SecEdgarFundamentalsProvider provider,
+            CancellationToken ct) =>
+        {
+            var data = await provider.GetCompanyFundamentalsAsync(symbol, ct);
+            if (data is null)
+            {
+                throw new DomainException("symbol_not_found", $"US company symbol '{symbol}' is not in the supported SEC EDGAR catalog.");
+            }
+
+            return Results.Ok(data);
+        });
+
+        v1.MapGet("/fundamentals/br", async (
+            string? q,
+            int? limit,
+            CvmFundamentalsProvider provider,
+            CancellationToken ct) =>
+        {
+            var items = await provider.SearchCompaniesAsync(q, limit ?? 25, ct);
+            return Results.Ok(new { items });
         });
 
         v1.MapGet("/assets/search", async (
