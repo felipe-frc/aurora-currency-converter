@@ -35,7 +35,7 @@ export default function FxStudioPage() {
 
   const historyQuery = useQuery({
     queryKey: ["fx-history", base, quote, fromDate, toDate],
-    queryFn: ({ signal }) => platformApi.getHistoricalRates(base, quote, fromDate, toDate, 1, 200, signal),
+    queryFn: ({ signal }) => platformApi.getAllHistoricalRates(base, quote, fromDate, toDate, signal),
     enabled: backendEnabled && base !== quote,
   });
 

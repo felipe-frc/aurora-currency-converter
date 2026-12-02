@@ -173,6 +173,24 @@ export const platformApi = {
     return requestJson<HistoricalRatesResponse>(`/api/v1/rates/history?${params.toString()}`, { signal });
   },
 
+  getAllHistoricalRates: async (
+    base: string,
+    quote: string,
+    from: string,
+    to: string,
+    signal?: AbortSignal
+  ): Promise<HistoricalRatesResponse> => {
+    const pageSize = 200;
+    const first = await platformApi.getHistoricalRates(base, quote, from, to, 1, pageSize, signal);
+    const points = [...first.points];
+    const totalPages = Math.min(15, Math.ceil(first.totalItems / pageSize));
+    for (let page = 2; page <= totalPages; page++) {
+      const next = await platformApi.getHistoricalRates(base, quote, from, to, page, pageSize, signal);
+      points.push(...next.points);
+    }
+    return { ...first, page: 1, pageSize: points.length, points };
+  },
+
   convertBatch: (items: Array<{ from: string; to: string; amount: string }>, signal?: AbortSignal) =>
     requestJson<BatchConvertResponse>("/api/v1/convert/batch", {
       method: "POST",
@@ -201,6 +219,23 @@ export const platformApi = {
       pageSize: String(pageSize),
     });
     return requestJson<EconomicHistoryResponse>(`/api/v1/economics/history?${params.toString()}`, { signal });
+  },
+
+  getAllEconomicHistory: async (
+    code: string,
+    from: string,
+    to: string,
+    signal?: AbortSignal
+  ): Promise<EconomicHistoryResponse> => {
+    const pageSize = 200;
+    const first = await platformApi.getEconomicHistory(code, from, to, 1, pageSize, signal);
+    const points = [...first.points];
+    const totalPages = Math.min(15, Math.ceil(first.totalItems / pageSize));
+    for (let page = 2; page <= totalPages; page++) {
+      const next = await platformApi.getEconomicHistory(code, from, to, page, pageSize, signal);
+      points.push(...next.points);
+    }
+    return { ...first, page: 1, pageSize: points.length, points };
   },
 
   getCommodities: (signal?: AbortSignal) =>

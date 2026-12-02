@@ -128,4 +128,47 @@ describe("platformApi HTTP client", () => {
       code: "network_error",
     });
   });
+
+  it("paginates all pages for getAllEconomicHistory and getAllHistoricalRates", async () => {
+    vi.stubEnv("VITE_PLATFORM_API_URL", "http://localhost:8080");
+    const fetchMock = vi.fn().mockImplementation(async (url: string) => {
+      const page = url.includes("page=2") ? 2 : 1;
+      const body = url.includes("/economics/history")
+        ? {
+            indicatorCode: "BR_SELIC_TARGET",
+            names: { "pt-BR": "Selic" },
+            unit: "%",
+            frequency: "daily",
+            provider: "BCB/SGS",
+            attribution: "BCB",
+            page,
+            pageSize: 200,
+            totalItems: 250,
+            points: [{ referenceDate: page === 1 ? "2025-01-01" : "2026-01-01", value: "13.25" }],
+          }
+        : {
+            base: "USD",
+            quote: "BRL",
+            provider: "BCB/PTAX",
+            granularity: "daily",
+            page,
+            pageSize: 200,
+            totalItems: 250,
+            points: [{ referenceDate: page === 1 ? "2025-01-01" : "2026-01-01", rate: "5.50" }],
+          };
+      return new Response(JSON.stringify(body), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const mod = await import("@/services/platformApi");
+    const econ = await mod.platformApi.getAllEconomicHistory("BR_SELIC_TARGET", "2024-01-01", "2026-01-01");
+    expect(econ.points).toHaveLength(2);
+
+    const fx = await mod.platformApi.getAllHistoricalRates("USD", "BRL", "2025-01-01", "2026-01-01");
+    expect(fx.points).toHaveLength(2);
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+  });
 });

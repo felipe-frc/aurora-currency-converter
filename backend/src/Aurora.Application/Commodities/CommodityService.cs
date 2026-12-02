@@ -48,17 +48,19 @@ public sealed class CommodityService
             async ct =>
             {
                 var persisted = await _store.GetLatestCommoditiesAsync(ct);
+                var freshnessCutoff = DateTimeOffset.UtcNow.Subtract(LatestCacheTtl);
+                var freshCodes = persisted
+                    .Where(o => o.IngestedAtUtc >= freshnessCutoff)
+                    .Select(o => o.CommodityCode)
+                    .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
                 var expectedCodes = _providers
                     .Where(p => p.IsEnabled)
                     .SelectMany(p => p.SupportedSeries)
                     .Select(s => s.CommodityCode)
                     .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-                var presentCodes = persisted
-                    .Select(o => o.CommodityCode)
-                    .ToHashSet(StringComparer.OrdinalIgnoreCase);
-
-                if (expectedCodes.Count > 0 && !expectedCodes.IsSubsetOf(presentCodes))
+                if (expectedCodes.Count > 0 && !expectedCodes.IsSubsetOf(freshCodes))
                 {
                     var today = DateOnly.FromDateTime(DateTime.UtcNow);
                     var from = today.AddMonths(-18);
@@ -68,7 +70,7 @@ public sealed class CommodityService
                     {
                         foreach (var series in provider.SupportedSeries)
                         {
-                            if (presentCodes.Contains(series.CommodityCode))
+                            if (freshCodes.Contains(series.CommodityCode))
                             {
                                 continue;
                             }

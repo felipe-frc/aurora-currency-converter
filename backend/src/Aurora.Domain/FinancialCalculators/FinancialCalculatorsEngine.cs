@@ -239,36 +239,72 @@ public static class FinancialCalculatorsEngine
             RatePeriodicity.Annual,
             input.Months);
 
-        var effectiveAfterFeeRate = Math.Max(0m, grossAnnualRate - input.AnnualFeePercent);
-        var afterFeeCompound = input.AnnualFeePercent == 0m
-            ? grossCompound
-            : CalculateCompoundInterest(
-                input.InitialPrincipal,
-                input.MonthlyContribution,
-                effectiveAfterFeeRate,
-                RatePeriodicity.Annual,
-                input.Months);
-
         var currency = input.InitialPrincipal.Currency;
-        var feesAmount = Math.Max(0m, grossCompound.FinalBalance.Amount - afterFeeCompound.FinalBalance.Amount);
+        var minorUnits = Iso4217Catalog.GetMinorUnits(currency);
+
+        IReadOnlyList<EvolutionPoint> afterFeeEvolution;
+        decimal afterFeeFinalRaw;
+        if (input.AnnualFeePercent == 0m)
+        {
+            afterFeeEvolution = grossCompound.Evolution;
+            afterFeeFinalRaw = grossCompound.FinalBalance.Amount;
+        }
+        else
+        {
+            var monthlyGrossRate = grossAnnualRate == 0m
+                ? 0m
+                : (decimal)(Math.Pow(1.0 + ((double)grossAnnualRate / 100.0), 1.0 / 12.0) - 1.0);
+            var monthlyFeeRate = (decimal)(1.0 - Math.Pow(1.0 - ((double)input.AnnualFeePercent / 100.0), 1.0 / 12.0));
+
+            var evolution = new List<EvolutionPoint>(input.Months + 1)
+            {
+                new(0, decimal.Round(input.InitialPrincipal.Amount, minorUnits, MidpointRounding.ToEven), 0m, decimal.Round(input.InitialPrincipal.Amount, minorUnits, MidpointRounding.ToEven)),
+            };
+
+            var balance = input.InitialPrincipal.Amount;
+            var contributed = input.InitialPrincipal.Amount;
+            for (var m = 1; m <= input.Months; m++)
+            {
+                var afterYield = checked(balance * (1m + monthlyGrossRate));
+                var afterFee = checked(afterYield * (1m - monthlyFeeRate));
+                balance = checked(Math.Max(0m, afterFee) + input.MonthlyContribution.Amount);
+                contributed = checked(contributed + input.MonthlyContribution.Amount);
+
+                if (balance > Money.MaxMonetaryAmount)
+                {
+                    throw new DomainException("amount_overflow", "Projected fixed-income balance exceeded maximum supported amount.");
+                }
+
+                var roundedBalance = decimal.Round(balance, minorUnits, MidpointRounding.ToEven);
+                var roundedContributed = decimal.Round(contributed, minorUnits, MidpointRounding.ToEven);
+                evolution.Add(new EvolutionPoint(m, roundedContributed, roundedBalance - roundedContributed, roundedBalance));
+            }
+
+            afterFeeEvolution = evolution;
+            afterFeeFinalRaw = balance;
+        }
+
+        var afterFeeBalanceMoney = new Money(afterFeeFinalRaw, currency).RoundToCurrency();
+        var feesAmount = Math.Max(0m, grossCompound.FinalBalance.Amount - afterFeeBalanceMoney.Amount);
         var feesMoney = new Money(feesAmount, currency).RoundToCurrency();
 
         var approxDays = input.Months * 30;
         var taxRatePercent = ResolveTaxRatePercent(input.TaxRegime, approxDays, input.CustomTaxRatePercent);
-        var taxableGain = Math.Max(0m, afterFeeCompound.TotalInterest.Amount);
+        var taxableGain = Math.Max(0m, afterFeeBalanceMoney.Amount - grossCompound.TotalContributed.Amount);
         var taxAmount = taxableGain * (taxRatePercent / 100m);
         var taxMoney = new Money(taxAmount, currency).RoundToCurrency();
 
-        var netBalanceAmount = Math.Max(0m, afterFeeCompound.FinalBalance.Amount - taxMoney.Amount);
+        var netBalanceAmount = Math.Max(0m, afterFeeBalanceMoney.Amount - taxMoney.Amount);
         var netBalance = new Money(netBalanceAmount, currency).RoundToCurrency();
-        var netInterest = new Money(Math.Max(0m, netBalance.Amount - grossCompound.TotalContributed.Amount), currency).RoundToCurrency();
+        var netGainRaw = netBalance.Amount - grossCompound.TotalContributed.Amount;
+        var netInterest = new Money(Math.Max(0m, netGainRaw), currency).RoundToCurrency();
 
         var grossReturnPercent = grossCompound.TotalContributed.Amount > 0m
             ? decimal.Round((grossCompound.TotalInterest.Amount / grossCompound.TotalContributed.Amount) * 100m, 4, MidpointRounding.ToEven)
             : 0m;
 
         var netReturnPercent = grossCompound.TotalContributed.Amount > 0m
-            ? decimal.Round((netInterest.Amount / grossCompound.TotalContributed.Amount) * 100m, 4, MidpointRounding.ToEven)
+            ? decimal.Round((netGainRaw / grossCompound.TotalContributed.Amount) * 100m, 4, MidpointRounding.ToEven)
             : 0m;
 
         return new FixedIncomeSimulationResult(
@@ -289,8 +325,8 @@ public static class FinancialCalculatorsEngine
             netInterest,
             grossReturnPercent,
             netReturnPercent,
-            afterFeeCompound.Evolution,
-            "Simulated fixed-income projection. Brazil regressive IR table (Lei 11.033/2004: 22.5% <=180d, 20% 181-360d, 17.5% 361-720d, 15% >720d) applied over approximate calendar days (months * 30). Not investment advice.");
+            afterFeeEvolution,
+            "Simulated fixed-income projection. Brazil regressive IR table (Lei 11.033/2004: 22.5% <=180d, 20% 181-360d, 17.5% 361-720d, 15% >720d) applied over approximate calendar days (months * 30). Annual custody/admin fees are deducted directly from balance even if they exceed gross yield. Not investment advice.");
     }
 
     public static InflationCorrectionResult CalculateInflationCorrection(

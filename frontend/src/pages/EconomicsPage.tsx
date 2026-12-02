@@ -37,7 +37,7 @@ export default function EconomicsPage() {
 
   const historyQuery = useQuery({
     queryKey: ["economics", "history", selectedCode, fromDate, toDate],
-    queryFn: ({ signal }) => platformApi.getEconomicHistory(selectedCode, fromDate, toDate, 1, 150, signal),
+    queryFn: ({ signal }) => platformApi.getAllEconomicHistory(selectedCode, fromDate, toDate, signal),
     enabled: backendEnabled && Boolean(selectedCode),
   });
 

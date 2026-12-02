@@ -186,4 +186,28 @@ public sealed class FinancialCalculatorsEngineTests
 
         Assert.Throws<DomainException>(() => FinancialCalculatorsEngine.CompareInvestments([onlyOne]));
     }
+
+    [Fact]
+    public void FixedIncome_CustodyFeeExceedingReturn_ReducesPrincipalAndReportsNegativeNetReturn()
+    {
+        var input = new FixedIncomeSimulationInput(
+            "Zero Yield With Fee",
+            FixedIncomeType.Prefixed,
+            new Money(10_000m, CurrencyCode.Parse("BRL")),
+            new Money(0m, CurrencyCode.Parse("BRL")),
+            Months: 12,
+            RatePercent: 0m,
+            BenchmarkAnnualRatePercent: null,
+            AnnualInflationRatePercent: null,
+            FixedIncomeTaxRegime.Exempt,
+            CustomTaxRatePercent: null,
+            AnnualFeePercent: 2.0m);
+
+        var res = FinancialCalculatorsEngine.SimulateFixedIncome(input);
+
+        Assert.Equal(10_000.00m, res.GrossFinalBalance.Amount);
+        Assert.Equal(200.00m, res.EstimatedFees.Amount);
+        Assert.Equal(9_800.00m, res.NetFinalBalance.Amount);
+        Assert.Equal(-2.0m, res.NetReturnPercent);
+    }
 }

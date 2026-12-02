@@ -63,27 +63,67 @@ public sealed class FinancialCalculatorService
         }
 
         var currency = CurrencyCode.Parse(currencyCode);
-        var history = await _economicIndicatorService.GetIndicatorHistoryAsync(
-            "BR_IPCA_MONTHLY",
-            startDate,
-            endDate,
-            page: 1,
-            pageSize: 200,
-            cancellationToken);
+        var allPoints = new List<(DateOnly ReferenceDate, decimal Value)>();
+        var page = 1;
+        string providerName = "BCB/SGS";
 
-        if (history.Points.Count == 0)
+        while (page <= 10)
+        {
+            var history = await _economicIndicatorService.GetIndicatorHistoryAsync(
+                "BR_IPCA_MONTHLY",
+                startDate,
+                endDate,
+                page: page,
+                pageSize: 120,
+                cancellationToken);
+
+            providerName = history.Provider;
+            allPoints.AddRange(history.Points.Select(p => (p.ReferenceDate, p.Value)));
+            if (allPoints.Count >= history.TotalItems || history.Points.Count == 0)
+            {
+                break;
+            }
+
+            page++;
+        }
+
+        if (allPoints.Count == 0)
         {
             throw new DomainException("insufficient_inflation_data", "Official IPCA monthly series has no observations for the requested period.");
         }
 
-        var observations = history.Points
-            .Select(p => (p.ReferenceDate, p.Value))
+        var ordered = allPoints
+            .DistinctBy(p => p.ReferenceDate)
+            .OrderBy(p => p.ReferenceDate)
             .ToArray();
+
+        // Validate that the requested monthly window is covered without missing start or internal gaps
+        var expectedStartMonth = new DateOnly(startDate.Year, startDate.Month, 1);
+        var actualStartMonth = new DateOnly(ordered[0].ReferenceDate.Year, ordered[0].ReferenceDate.Month, 1);
+        if (actualStartMonth > expectedStartMonth.AddMonths(1))
+        {
+            throw new DomainException(
+                "incomplete_inflation_coverage",
+                $"Official IPCA coverage starts at {ordered[0].ReferenceDate:yyyy-MM-dd}, missing requested start period {startDate:yyyy-MM-dd}.");
+        }
+
+        for (var i = 1; i < ordered.Length; i++)
+        {
+            var prev = ordered[i - 1].ReferenceDate;
+            var curr = ordered[i].ReferenceDate;
+            var monthDiff = ((curr.Year - prev.Year) * 12) + (curr.Month - prev.Month);
+            if (monthDiff > 1)
+            {
+                throw new DomainException(
+                    "incomplete_inflation_coverage",
+                    $"Official IPCA series has an internal monthly gap between {prev:yyyy-MM-dd} and {curr:yyyy-MM-dd}.");
+            }
+        }
 
         return FinancialCalculatorsEngine.CalculateInflationCorrection(
             new Money(amount, currency),
-            observations,
-            history.Provider);
+            ordered,
+            providerName);
     }
 
     public async Task<InternationalPurchaseResult> CalculateInternationalPurchaseAsync(
