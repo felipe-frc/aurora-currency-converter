@@ -96,6 +96,11 @@ public sealed class IbgeCalendarProvider : IEconomicCalendarProvider
 
                 var title = item.Titulo.Trim();
                 var category = ClassifyEventCategory(title);
+                if (category is null)
+                {
+                    continue;
+                }
+
                 var externalId = item.Id.HasValue
                     ? $"ibge:{item.Id.Value}"
                     : $"ibge:{scheduledUtc:yyyyMMddHHmm}:{title.GetHashCode(StringComparison.Ordinal)}";
@@ -144,35 +149,36 @@ public sealed class IbgeCalendarProvider : IEconomicCalendarProvider
         }
     }
 
-    private static string ClassifyEventCategory(string title)
+    private static string? ClassifyEventCategory(string title)
     {
         var lower = title.ToLowerInvariant();
-        if (lower.Contains("ipca") || lower.Contains("inpc") || lower.Contains("preço") || lower.Contains("inflação"))
+        if (lower.Contains("ipca") || lower.Contains("inpc") || lower.Contains("preços ao consumidor") || lower.Contains("inflação") || lower.Contains("ipp"))
         {
             return "Inflation";
         }
 
-        if (lower.Contains("pib") || lower.Contains("contas nacionais"))
+        if (lower.Contains("pib") || lower.Contains("contas nacionais") || lower.Contains("contas regionais"))
         {
             return "GDP";
         }
 
-        if (lower.Contains("pnad") || lower.Contains("emprego") || lower.Contains("trabalho"))
+        if (lower.Contains("pnad") || lower.Contains("desocupação") || lower.Contains("emprego"))
         {
             return "Labor";
         }
 
-        if (lower.Contains("indústria") || lower.Contains("industrial") || lower.Contains("produção"))
+        if (lower.Contains("pesquisa industrial") || lower.Contains("produção industrial") || lower.Contains("pim"))
         {
             return "Industry";
         }
 
-        if (lower.Contains("comércio") || lower.Contains("serviços") || lower.Contains("varejo"))
+        if (lower.Contains("pesquisa mensal de comércio") || lower.Contains("pesquisa mensal de serviços") || lower.Contains("pmc") || lower.Contains("pms") || lower.Contains("varejo"))
         {
             return "Retail & Services";
         }
 
-        return "Macroeconomic";
+        // Exclude non-macroeconomic statistical surveys so the economic calendar stays focused and accurate
+        return null;
     }
 
     private static TimeZoneInfo ResolveSaoPauloTimeZone()

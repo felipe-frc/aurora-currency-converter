@@ -40,9 +40,9 @@ public sealed class CommodityService
         _providers = providers.ToArray();
     }
 
-    public Task<IReadOnlyList<CommodityObservation>> GetLatestCommoditiesAsync(CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<CommodityObservation>> GetLatestCommoditiesAsync(CancellationToken cancellationToken)
     {
-        return _cache.GetOrCreateAsync(
+        var result = await _cache.GetOrCreateAsync(
             "commodities:latest",
             LatestCacheTtl,
             async ct =>
@@ -97,6 +97,19 @@ public sealed class CommodityService
                 return persisted;
             },
             cancellationToken);
+
+        var expected = _providers
+            .Where(p => p.IsEnabled)
+            .SelectMany(p => p.SupportedSeries)
+            .Select(s => s.CommodityCode)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var present = result.Select(r => r.CommodityCode).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (expected.Count > 0 && !expected.IsSubsetOf(present))
+        {
+            await _cache.RemoveAsync("commodities:latest", cancellationToken);
+        }
+
+        return result;
     }
 
     public async Task<CommodityHistoryPage> GetCommodityHistoryAsync(
@@ -209,7 +222,9 @@ public sealed class CommodityService
         var maxAllowedDays = frequency switch
         {
             DataGranularity.Daily => 7,
+            DataGranularity.Weekly => 14,
             DataGranularity.Monthly => 45,
+            DataGranularity.Quarterly => 105,
             _ => 60,
         };
 

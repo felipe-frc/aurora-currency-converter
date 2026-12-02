@@ -38,7 +38,9 @@ public sealed class EconomicCalendarService
         string? category,
         int page,
         int pageSize,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        string? source = null,
+        string? scope = null)
     {
         if (fromDate > toDate)
         {
@@ -62,8 +64,10 @@ public sealed class EconomicCalendarService
 
         var normalizedCountry = string.IsNullOrWhiteSpace(countryCode) ? null : countryCode.Trim().ToUpperInvariant();
         var normalizedCategory = string.IsNullOrWhiteSpace(category) ? null : category.Trim();
+        var normalizedSource = string.IsNullOrWhiteSpace(source) ? null : source.Trim();
+        var normalizedScope = string.IsNullOrWhiteSpace(scope) ? null : scope.Trim().ToLowerInvariant();
 
-        var cacheKey = $"calendar:sync:{fromDate:yyyyMMdd}:{toDate:yyyyMMdd}";
+        var cacheKey = $"calendar:sync:v2:{fromDate:yyyyMMdd}:{toDate:yyyyMMdd}";
         await _cache.GetOrCreateAsync(
             cacheKey,
             SyncCacheTtl,
@@ -99,7 +103,9 @@ public sealed class EconomicCalendarService
             normalizedCategory,
             page,
             pageSize,
-            cancellationToken);
+            cancellationToken,
+            normalizedSource,
+            normalizedScope);
 
         return new EconomicCalendarPage(
             fromDate,

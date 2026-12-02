@@ -101,10 +101,24 @@ public sealed class FinancialIngestionCoordinator
                         var upserted = 0;
                         foreach (var series in econProvider.SupportedSeries)
                         {
-                            var points = await econProvider.FetchObservationsAsync(series.IndicatorCode, from, today, ct);
-                            if (points.Count > 0)
+                            try
                             {
-                                upserted += await _store.UpsertEconomicObservationsAsync(points, ct);
+                                var points = await econProvider.FetchObservationsAsync(series.IndicatorCode, from, today, ct);
+                                if (points.Count > 0)
+                                {
+                                    upserted += await _store.UpsertEconomicObservationsAsync(points, ct);
+                                }
+                            }
+                            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                            {
+                                throw;
+                            }
+                            catch (Exception)
+                            {
+                                _logger.LogWarning(
+                                    "Series {IndicatorCode} failed during scheduled economic ingestion for {Provider}.",
+                                    series.IndicatorCode,
+                                    econProvider.ProviderSlug);
                             }
                         }
 
