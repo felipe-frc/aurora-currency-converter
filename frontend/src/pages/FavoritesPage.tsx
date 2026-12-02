@@ -4,9 +4,11 @@ import { EmptyCard } from "@/components/portal/StateCards";
 import { useLanguage } from "@/contexts/useLanguage";
 import { usePortalFavorites } from "@/hooks/usePortalFavorites";
 import { getPortalCopy } from "@/i18n/portalTranslations";
+import { localizeAssetClass } from "@/utils/financialFormatters";
 
 export default function FavoritesPage() {
   const { language } = useLanguage();
+  const isPt = language === "pt-BR";
   const t = getPortalCopy(language);
   const { favorites, removeFavorite, clearFavorites } = usePortalFavorites();
 
@@ -41,7 +43,7 @@ export default function FavoritesPage() {
               <div>
                 <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-primary">
                   <Star className="h-3 w-3 fill-amber-400 text-amber-400" />
-                  {item.assetClass}
+                  {localizeAssetClass(item.assetClass, language)}
                 </span>
                 <h3 className="mt-1 text-sm font-bold text-foreground">{item.symbol}</h3>
                 <p className="text-xs text-muted-foreground">{item.name}</p>
@@ -50,13 +52,13 @@ export default function FavoritesPage() {
                   href={item.route}
                   className="mt-2 inline-block text-xs font-medium text-primary hover:underline"
                 >
-                  Open →
+                  {isPt ? "Abrir módulo →" : "Open module →"}
                 </Link>
               </div>
               <button
                 type="button"
                 onClick={() => removeFavorite(item.canonicalId)}
-                aria-label={`Remove ${item.symbol}`}
+                aria-label={isPt ? `Remover ${item.symbol}` : `Remove ${item.symbol}`}
                 className="rounded-lg p-1.5 text-muted-foreground hover:bg-accent hover:text-destructive"
               >
                 <Trash2 className="h-4 w-4" />

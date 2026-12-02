@@ -4,6 +4,8 @@ import { getPortalCopy } from "@/i18n/portalTranslations";
 import type { ProviderGovernanceDto } from "@/types/platform";
 
 export function LoadingCard({ label }: { label?: string }) {
+  const { language } = useLanguage();
+  const isPt = language === "pt-BR";
   return (
     <div
       role="status"
@@ -11,12 +13,14 @@ export function LoadingCard({ label }: { label?: string }) {
       className="flex items-center justify-center gap-3 rounded-2xl border border-border/60 bg-card/60 p-8 text-muted-foreground backdrop-blur-md"
     >
       <Loader2 className="h-5 w-5 animate-spin text-primary" />
-      <span className="text-sm font-medium">{label ?? "Loading..."}</span>
+      <span className="text-sm font-medium">{label ?? (isPt ? "Carregando..." : "Loading...")}</span>
     </div>
   );
 }
 
 export function ErrorCard({ message, onRetry }: { message: string; onRetry?: () => void }) {
+  const { language } = useLanguage();
+  const isPt = language === "pt-BR";
   return (
     <div
       role="alert"
@@ -32,7 +36,7 @@ export function ErrorCard({ message, onRetry }: { message: string; onRetry?: () 
           onClick={onRetry}
           className="w-fit rounded-lg border border-border bg-background/70 px-3 py-1.5 text-xs font-medium hover:bg-accent"
         >
-          Retry
+          {isPt ? "Tentar novamente" : "Retry"}
         </button>
       )}
     </div>

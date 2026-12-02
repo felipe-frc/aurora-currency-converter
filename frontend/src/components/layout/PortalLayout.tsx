@@ -20,6 +20,7 @@ import { useLanguage } from "@/contexts/useLanguage";
 import { getPortalCopy } from "@/i18n/portalTranslations";
 import { isPlatformBackendConfigured, platformApi } from "@/services/platformApi";
 import type { SearchableAsset } from "@/types/platform";
+import { localizeAssetClass } from "@/utils/financialFormatters";
 
 export function PortalLayout({ children }: { children: ReactNode }) {
   const [location, navigate] = useLocation();
@@ -75,6 +76,12 @@ export function PortalLayout({ children }: { children: ReactNode }) {
         return "/commodities";
       case "Cryptocurrency":
         return "/markets/crypto";
+      case "MarketIndex":
+        return "/markets/indices";
+      case "Equity":
+        return asset.market === "US" || asset.canonicalId.startsWith("EQ:US:")
+          ? "/markets/global-equities"
+          : "/markets/br-equities";
       default:
         return "/markets/br-equities";
     }
@@ -158,7 +165,7 @@ export function PortalLayout({ children }: { children: ReactNode }) {
                             : "bg-amber-500/15 text-amber-600 dark:text-amber-400"
                         }`}
                       >
-                        {asset.assetClass}
+                        {localizeAssetClass(asset.assetClass, language)}
                       </span>
                     </button>
                   ))

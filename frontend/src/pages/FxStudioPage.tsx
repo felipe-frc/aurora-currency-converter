@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Download } from "lucide-react";
+import { Download, Info } from "lucide-react";
 import Home from "@/pages/Home";
 import { FinancialSeriesChart } from "@/components/charts/FinancialSeriesChart";
 import {
@@ -15,11 +15,18 @@ import { usePortalFavorites } from "@/hooks/usePortalFavorites";
 import { getPortalCopy } from "@/i18n/portalTranslations";
 import { isPlatformBackendConfigured, platformApi } from "@/services/platformApi";
 import { downloadCsv } from "@/utils/csvExport";
+import {
+  formatMoney,
+  formatNumber,
+  localizeFrequency,
+  localizeResolutionMode,
+} from "@/utils/financialFormatters";
 
 const MAJOR_BASKET = ["BRL", "EUR", "GBP", "JPY", "CHF", "CAD"];
 
 export default function FxStudioPage() {
   const { language } = useLanguage();
+  const isPt = language === "pt-BR";
   const t = getPortalCopy(language);
   const backendEnabled = isPlatformBackendConfigured();
   const { isFavorite, toggleFavorite } = usePortalFavorites();
@@ -56,12 +63,13 @@ export default function FxStudioPage() {
     if (!historyQuery.data) return;
     downloadCsv(
       `aurora-fx-${base}-${quote}-${fromDate}-to-${toDate}.csv`,
-      ["Date", "Base", "Quote", "Rate", "Provider"],
+      ["ReferenceDate", "Base", "Quote", "Rate", "Granularity", "Provider"],
       historyQuery.data.points.map((p) => [
         p.referenceDate,
         historyQuery.data.base,
         historyQuery.data.quote,
         p.rate,
+        historyQuery.data.granularity,
         historyQuery.data.provider,
       ])
     );
@@ -72,6 +80,15 @@ export default function FxStudioPage() {
       <div>
         <h1 className="text-2xl font-bold tracking-tight text-foreground">{t.fx.title}</h1>
         <p className="mt-1 text-sm text-muted-foreground">{t.fx.subtitle}</p>
+      </div>
+
+      <div className="flex items-center gap-2 rounded-xl border border-primary/30 bg-primary/10 px-4 py-2.5 text-xs text-foreground">
+        <Info className="h-4 w-4 shrink-0 text-primary" />
+        <span>
+          {isPt
+            ? "Taxas oficiais de referência (BCE/Frankfurter e BCB PTAX) publicadas em dias úteis bancários. Não incluem spread bancário, tarifas nem IOF de operações comerciais."
+            : "Official reference exchange rates (ECB/Frankfurter and BCB PTAX) published on banking business days. Excludes bank spreads, fees, and transaction taxes."}
+        </span>
       </div>
 
       {/* Preserved authoritative currency converter */}
@@ -88,7 +105,7 @@ export default function FxStudioPage() {
                 <h2 className="text-lg font-semibold text-foreground">{t.fx.historyTitle}</h2>
                 <FavoriteToggleButton
                   active={isFavorite(pairCanonicalId)}
-                  label={`Favorite ${base}/${quote}`}
+                  label={isPt ? `Favoritar ${base}/${quote}` : `Favorite ${base}/${quote}`}
                   onClick={() =>
                     toggleFavorite({
                       canonicalId: pairCanonicalId,
@@ -164,7 +181,7 @@ export default function FxStudioPage() {
                     time: p.referenceDate,
                     value: Number(p.rate),
                   }))}
-                  unit={`Granularity: ${historyQuery.data.granularity}`}
+                  unit={`${isPt ? "Granularidade" : "Granularity"}: ${localizeFrequency(historyQuery.data.granularity, language)}`}
                 />
                 <ProvenanceBar provider={historyQuery.data.provider} />
               </>
@@ -206,20 +223,26 @@ export default function FxStudioPage() {
                 <table className="w-full text-left text-xs">
                   <thead className="border-b border-border/60 text-muted-foreground">
                     <tr>
-                      <th className="py-2 pr-4">Pair</th>
-                      <th className="py-2 pr-4">Converted</th>
-                      <th className="py-2 pr-4">Rate</th>
-                      <th className="py-2 pr-4">Mode</th>
-                      <th className="py-2">Provider</th>
+                      <th className="py-2 pr-4">{isPt ? "Par" : "Pair"}</th>
+                      <th className="py-2 pr-4">{isPt ? "Valor Convertido" : "Converted"}</th>
+                      <th className="py-2 pr-4">{isPt ? "Taxa" : "Rate"}</th>
+                      <th className="py-2 pr-4">{isPt ? "Modo" : "Mode"}</th>
+                      <th className="py-2">{isPt ? "Provedor" : "Provider"}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border/40">
                     {batchMutation.data.items.map((item) => (
                       <tr key={`${item.from}-${item.to}`}>
                         <td className="py-2 pr-4 font-semibold">{item.from}/{item.to}</td>
-                        <td className="py-2 pr-4 font-mono tabular-nums">{item.convertedAmount} {item.to}</td>
-                        <td className="py-2 pr-4 font-mono tabular-nums">{item.rate}</td>
-                        <td className="py-2 pr-4">{item.resolutionMode}</td>
+                        <td className="py-2 pr-4 font-mono tabular-nums">
+                          {formatMoney(item.convertedAmount, item.to, language)}
+                        </td>
+                        <td className="py-2 pr-4 font-mono tabular-nums">
+                          {formatNumber(item.rate, language, 4, 6)}
+                        </td>
+                        <td className="py-2 pr-4">
+                          {localizeResolutionMode(item.resolutionMode, language)}
+                        </td>
                         <td className="py-2 text-muted-foreground">{item.provider}</td>
                       </tr>
                     ))}

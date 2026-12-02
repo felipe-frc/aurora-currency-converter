@@ -4,6 +4,8 @@ import type {
   CommoditySummary,
   CompareInvestmentsResponse,
   CompoundInterestResponse,
+  CvmCompanyFundamentals,
+  CvmCompanySummary,
   EconomicCalendarResponse,
   EconomicHistoryResponse,
   EconomicIndicatorSummary,
@@ -12,10 +14,12 @@ import type {
   InflationCorrectionResponse,
   InternationalPurchaseResponse,
   LatestRatesResponse,
+  MarketAssetDetailResponse,
   MarketCategoryResponse,
   ProviderGovernanceDto,
   RealReturnResponse,
   SearchableAsset,
+  SecAnnualHistoryRow,
 } from "@/types/platform";
 
 const RAW_BASE_URL = (import.meta.env.VITE_PLATFORM_API_URL || "").trim().replace(/\/$/, "");
@@ -260,7 +264,9 @@ export const platformApi = {
     category?: string,
     page = 1,
     pageSize = 50,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    source?: string,
+    scope?: "all" | "upcoming" | "past"
   ) => {
     const params = new URLSearchParams({
       from,
@@ -270,11 +276,27 @@ export const platformApi = {
     });
     if (country) params.set("country", country);
     if (category) params.set("category", category);
+    if (source) params.set("source", source);
+    if (scope && scope !== "all") params.set("scope", scope);
     return requestJson<EconomicCalendarResponse>(`/api/v1/calendar/events?${params.toString()}`, { signal });
   },
 
   getMarketCategory: (category: string, signal?: AbortSignal) =>
     requestJson<MarketCategoryResponse>(`/api/v1/markets/${encodeURIComponent(category)}`, { signal }),
+
+  getMarketAssetDetail: (
+    category: string,
+    symbol: string,
+    from: string,
+    to: string,
+    signal?: AbortSignal
+  ) => {
+    const params = new URLSearchParams({ from, to });
+    return requestJson<MarketAssetDetailResponse>(
+      `/api/v1/markets/${encodeURIComponent(category)}/${encodeURIComponent(symbol)}?${params.toString()}`,
+      { signal }
+    );
+  },
 
   searchAssets: (q: string, assetClass?: string, limit = 20, signal?: AbortSignal) => {
     const params = new URLSearchParams({ q, limit: String(limit) });
@@ -293,6 +315,7 @@ export const platformApi = {
       provider: string;
       attribution: string;
       sourceUrl: string;
+      methodologyNote?: string | null;
       metrics: Array<{
         tag: string;
         labelPtBr: string;
@@ -302,24 +325,20 @@ export const platformApi = {
         endDate: string;
         fiscalPeriod: string;
         form: string;
+        fiscalYear?: number | null;
       }>;
-    }>(`/api/v1/fundamentals/us/${encodeURIComponent(symbol)}`, { signal }),
+      annualHistory?: SecAnnualHistoryRow[] | null;
+    }>(`/api/v1/fundamentals/us/${encodeURIComponent(symbol)}`, { signal }, 25_000),
 
   searchBrCompanies: (q = "", limit = 20, signal?: AbortSignal) => {
     const params = new URLSearchParams({ q, limit: String(limit) });
-    return requestJson<{
-      items: Array<{
-        cvmCode: string;
-        cnpj: string;
-        legalName: string;
-        sector: string;
-        status: string;
-        registrationCategory: string;
-        sourceUrl: string;
-        attribution: string;
-      }>;
-    }>(`/api/v1/fundamentals/br?${params.toString()}`, { signal }).then((r) => r.items);
+    return requestJson<{ items: CvmCompanySummary[] }>(`/api/v1/fundamentals/br?${params.toString()}`, { signal }, 25_000).then(
+      (r) => r.items
+    );
   },
+
+  getBrFundamentals: (cvmCode: string, signal?: AbortSignal) =>
+    requestJson<CvmCompanyFundamentals>(`/api/v1/fundamentals/br/${encodeURIComponent(cvmCode)}`, { signal }, 45_000),
 
   calculateCompoundInterest: (payload: {
     initialPrincipal: string;
@@ -328,6 +347,7 @@ export const platformApi = {
     ratePercent: string;
     ratePeriodicity: "Annual" | "Monthly";
     months: number;
+    contributionTiming?: "EndOfPeriod" | "BeginningOfPeriod";
   }) =>
     requestJson<CompoundInterestResponse>("/api/v1/calculators/compound-interest", {
       method: "POST",

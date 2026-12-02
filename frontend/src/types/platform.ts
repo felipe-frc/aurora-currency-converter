@@ -13,6 +13,96 @@ export interface ProviderGovernanceDto {
   documentationUrl: string;
   rateLimitSummary: string;
   unavailabilityReason?: string | null;
+  configurationState?: "Enabled" | "Disabled" | "CredentialRequired" | "LicenseRestricted" | string;
+  healthStatus?:
+    | "Operational"
+    | "PartiallyOperational"
+    | "TemporarilyUnavailable"
+    | "StaleData"
+    | "RateLimitReached"
+    | "NotYetValidated"
+    | string;
+  lastAttemptAtUtc?: string | null;
+  lastSuccessAtUtc?: string | null;
+  lastValidObservationDate?: string | null;
+  freshnessState?: string | null;
+  knownLimitation?: string | null;
+}
+
+export interface CvmCompanySummary {
+  cvmCode: string;
+  cnpj: string;
+  legalName: string;
+  sector: string;
+  status: string;
+  registrationCategory: string;
+  sourceUrl: string;
+  attribution: string;
+  tradingMarkets?: string;
+}
+
+export interface CvmFinancialPeriod {
+  referenceDate: string;
+  documentType: string;
+  statementScope: string;
+  version: number;
+  currency: string;
+  originalScale: string;
+  revenue?: number | null;
+  operatingIncome?: number | null;
+  netIncome?: number | null;
+  totalAssets?: number | null;
+  totalLiabilities?: number | null;
+  shareholdersEquity?: number | null;
+  netMarginPercent?: number | null;
+  roePercent?: number | null;
+  debtToAssetsPercent?: number | null;
+}
+
+export interface CvmCompanyFundamentals {
+  cvmCode: string;
+  cnpj: string;
+  legalName: string;
+  sector: string;
+  tradingMarkets: string;
+  registrationCategory: string;
+  fetchedAtUtc: string;
+  provider: string;
+  attribution: string;
+  sourceUrl: string;
+  methodologyNote: string;
+  periods: CvmFinancialPeriod[];
+}
+
+export interface SecAnnualHistoryRow {
+  fiscalYear: number;
+  endDate: string;
+  form: string;
+  revenue?: number | null;
+  operatingIncome?: number | null;
+  netIncome?: number | null;
+  totalAssets?: number | null;
+  totalLiabilities?: number | null;
+  stockholdersEquity?: number | null;
+}
+
+export interface MarketOhlcBarDto {
+  timestamp: string;
+  open: string;
+  high: string;
+  low: string;
+  close: string;
+  volume?: string | null;
+  provider: string;
+}
+
+export interface MarketAssetDetailResponse {
+  canonicalId: string;
+  isAvailable: boolean;
+  unavailabilityReason?: string | null;
+  provider?: ProviderGovernanceDto | null;
+  quote?: MarketAssetQuote | null;
+  history: MarketOhlcBarDto[];
 }
 
 export interface LatestRatesResponse {

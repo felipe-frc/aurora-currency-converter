@@ -15,9 +15,15 @@ import { usePortalFavorites } from "@/hooks/usePortalFavorites";
 import { getPortalCopy } from "@/i18n/portalTranslations";
 import { isPlatformBackendConfigured, platformApi } from "@/services/platformApi";
 import { downloadCsv } from "@/utils/csvExport";
+import {
+  formatIndicatorDisplay,
+  localizeFrequency,
+  localizeIndicatorUnit,
+} from "@/utils/financialFormatters";
 
 export default function EconomicsPage() {
   const { language } = useLanguage();
+  const isPt = language === "pt-BR";
   const t = getPortalCopy(language);
   const backendEnabled = isPlatformBackendConfigured();
   const { isFavorite, toggleFavorite } = usePortalFavorites();
@@ -49,12 +55,13 @@ export default function EconomicsPage() {
     if (!historyQuery.data) return;
     downloadCsv(
       `aurora-econ-${historyQuery.data.indicatorCode}.csv`,
-      ["ReferenceDate", "Indicator", "Value", "Unit", "Provider"],
+      ["ReferenceDate", "Indicator", "Value", "Unit", "Frequency", "Provider"],
       historyQuery.data.points.map((p) => [
         p.referenceDate,
         historyQuery.data.indicatorCode,
         p.value,
         historyQuery.data.unit,
+        historyQuery.data.frequency,
         historyQuery.data.provider,
       ])
     );
@@ -99,6 +106,7 @@ export default function EconomicsPage() {
               const name = ind.names[language] ?? ind.names["en-US"] ?? ind.code;
               const canonicalId = `ECON:${ind.country}:${ind.code}`;
               const isSelected = selectedCode === ind.code;
+              const display = formatIndicatorDisplay(ind.value, ind.unit, ind.code, language);
               return (
                 <div
                   key={ind.code}
@@ -112,14 +120,14 @@ export default function EconomicsPage() {
                   <div className="flex items-start justify-between gap-2">
                     <div>
                       <span className="text-[11px] font-semibold text-primary">
-                        {ind.country} · {ind.frequency}
+                        {ind.country} · {localizeFrequency(ind.frequency, language)} · {ind.provider}
                       </span>
                       <h3 className="mt-0.5 text-sm font-semibold text-foreground">{name}</h3>
                     </div>
                     <div onClick={(e) => e.stopPropagation()}>
                       <FavoriteToggleButton
                         active={isFavorite(canonicalId)}
-                        label={`Favorite ${name}`}
+                        label={isPt ? `Favoritar ${name}` : `Favorite ${name}`}
                         onClick={() =>
                           toggleFavorite({
                             canonicalId,
@@ -133,8 +141,10 @@ export default function EconomicsPage() {
                     </div>
                   </div>
                   <p className="mt-2 text-2xl font-bold tabular-nums text-foreground">
-                    {ind.value}{" "}
-                    <span className="text-xs font-normal text-muted-foreground">{ind.unit}</span>
+                    {display.formattedValue}{" "}
+                    {display.formattedUnit && (
+                      <span className="text-xs font-normal text-muted-foreground">{display.formattedUnit}</span>
+                    )}
                   </p>
                   <p className="mt-1 text-[11px] text-muted-foreground">
                     Ref: {ind.referenceDate} · {ind.attribution}
@@ -144,7 +154,15 @@ export default function EconomicsPage() {
             })}
           </div>
 
-          {filtered.length === 0 && <EmptyCard message="Nenhum indicador disponível para o filtro atual." />}
+          {filtered.length === 0 && (
+            <EmptyCard
+              message={
+                isPt
+                  ? "Nenhum indicador disponível para o filtro atual."
+                  : "No economic indicators available for the current filter."
+              }
+            />
+          )}
 
           {historyQuery.data && historyQuery.data.points.length > 0 && (
             <section className="space-y-3">
@@ -168,7 +186,7 @@ export default function EconomicsPage() {
                   time: p.referenceDate,
                   value: Number(p.value),
                 }))}
-                unit={`${historyQuery.data.unit} · ${historyQuery.data.frequency}`}
+                unit={`${localizeIndicatorUnit(historyQuery.data.unit, language)} · ${localizeFrequency(historyQuery.data.frequency, language)}`}
               />
               <ProvenanceBar
                 provider={historyQuery.data.provider}

@@ -12,6 +12,14 @@ import { TradingViewTickerTape } from "@/components/widgets/TradingViewWidgets";
 import { useLanguage } from "@/contexts/useLanguage";
 import { getPortalCopy } from "@/i18n/portalTranslations";
 import { isPlatformBackendConfigured, platformApi } from "@/services/platformApi";
+import {
+  formatCommodityDisplay,
+  formatIndicatorDisplay,
+  formatNumber,
+  localizeCategory,
+  localizeFrequency,
+  localizePriceType,
+} from "@/utils/financialFormatters";
 
 export default function OverviewPage() {
   const { language } = useLanguage();
@@ -21,7 +29,7 @@ export default function OverviewPage() {
 
   const today = new Date();
   const fromIso = today.toISOString().slice(0, 10);
-  const toIso = new Date(today.getTime() + 30 * 86400_000).toISOString().slice(0, 10);
+  const toIso = new Date(today.getTime() + 45 * 86400_000).toISOString().slice(0, 10);
 
   const ratesQuery = useQuery({
     queryKey: ["overview", "fx-latest"],
@@ -47,14 +55,45 @@ export default function OverviewPage() {
     enabled: backendEnabled,
   });
 
-  const formatNum = (val: string, decimals = 2) => {
-    const n = Number(val);
-    if (!Number.isFinite(n)) return val;
-    return new Intl.NumberFormat(isPt ? "pt-BR" : "en-US", {
-      minimumFractionDigits: decimals,
-      maximumFractionDigits: decimals,
-    }).format(n);
-  };
+  // Prioritize flagship indicators in overview
+  const featuredIndicatorOrder = [
+    "BR_SELIC_TARGET",
+    "BR_IPCA_12M",
+    "US_BIS_POLICY_RATE",
+    "EU_ECB_DFR_RATE",
+    "US_BEA_GDP_NOMINAL",
+    "US_BEA_GDP_REAL",
+    "US_BLS_UNEMPLOYMENT",
+    "EU_EUROSTAT_HICP_YOY",
+  ];
+  const overviewIndicators = (() => {
+    const all = econQuery.data ?? [];
+    const byCode = new Map(all.map((i) => [i.code, i]));
+    const picked = featuredIndicatorOrder
+      .map((code) => byCode.get(code))
+      .filter((x): x is NonNullable<typeof x> => Boolean(x));
+    if (picked.length >= 8) return picked.slice(0, 8);
+    const rest = all.filter((i) => !picked.some((p) => p.code === i.code));
+    return [...picked, ...rest].slice(0, 8);
+  })();
+
+  const featuredCommodityOrder = [
+    "EIA_BRENT_SPOT",
+    "EIA_WTI_SPOT",
+    "EIA_HENRY_HUB_GAS",
+    "WB_GOLD",
+    "ICBR_TOTAL",
+    "ICBR_AGRO",
+  ];
+  const overviewCommodities = (() => {
+    const all = commoditiesQuery.data ?? [];
+    const byCode = new Map(all.map((c) => [c.code, c]));
+    const picked = featuredCommodityOrder
+      .map((code) => byCode.get(code))
+      .filter((x): x is NonNullable<typeof x> => Boolean(x));
+    const rest = all.filter((c) => !picked.some((p) => p.code === c.code));
+    return [...picked, ...rest].slice(0, 6);
+  })();
 
   return (
     <div className="space-y-6">
@@ -126,7 +165,7 @@ export default function OverviewPage() {
                         {ratesQuery.data.base}/{quote}
                       </p>
                       <p className="mt-1 text-xl font-bold tabular-nums text-foreground">
-                        {formatNum(rate, 4)}
+                        {formatNumber(rate, language, 4, 4)}
                       </p>
                     </div>
                   ))}
@@ -155,27 +194,32 @@ export default function OverviewPage() {
             </div>
             {econQuery.isLoading ? (
               <LoadingCard />
-            ) : econQuery.data && econQuery.data.length > 0 ? (
+            ) : overviewIndicators.length > 0 ? (
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                {econQuery.data.slice(0, 8).map((ind) => (
-                  <div
-                    key={ind.code}
-                    className="rounded-2xl border border-border/60 bg-card/70 p-4 backdrop-blur-md"
-                  >
-                    <div className="flex items-center justify-between text-[11px] text-muted-foreground">
-                      <span className="font-semibold">{ind.country}</span>
-                      <span>{ind.referenceDate}</span>
+                {overviewIndicators.map((ind) => {
+                  const display = formatIndicatorDisplay(ind.value, ind.unit, ind.code, language);
+                  return (
+                    <div
+                      key={ind.code}
+                      className="rounded-2xl border border-border/60 bg-card/70 p-4 backdrop-blur-md"
+                    >
+                      <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+                        <span className="font-semibold">{ind.country}</span>
+                        <span>{ind.referenceDate}</span>
+                      </div>
+                      <p className="mt-1 text-xs font-medium text-foreground line-clamp-1">
+                        {ind.names[language] ?? ind.names["en-US"] ?? ind.code}
+                      </p>
+                      <p className="mt-2 text-xl font-bold tabular-nums text-foreground">
+                        {display.formattedValue}{" "}
+                        {display.formattedUnit && (
+                          <span className="text-xs font-normal text-muted-foreground">{display.formattedUnit}</span>
+                        )}
+                      </p>
+                      <p className="mt-1 text-[11px] text-muted-foreground truncate">{ind.provider}</p>
                     </div>
-                    <p className="mt-1 text-xs font-medium text-foreground line-clamp-1">
-                      {ind.names[language] ?? ind.names["en-US"] ?? ind.code}
-                    </p>
-                    <p className="mt-2 text-xl font-bold tabular-nums text-foreground">
-                      {formatNum(ind.value, 2)}{" "}
-                      <span className="text-xs font-normal text-muted-foreground">{ind.unit}</span>
-                    </p>
-                    <p className="mt-1 text-[11px] text-muted-foreground truncate">{ind.provider}</p>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             ) : (
               <EmptyCard message={isPt ? "Indicadores macroeconômicos aguardando ingestão inicial." : "Macro indicators awaiting initial ingestion."} />
@@ -196,24 +240,25 @@ export default function OverviewPage() {
               </div>
               {commoditiesQuery.isLoading ? (
                 <LoadingCard />
-              ) : commoditiesQuery.data && commoditiesQuery.data.length > 0 ? (
+              ) : overviewCommodities.length > 0 ? (
                 <div className="grid gap-3 sm:grid-cols-2">
-                  {commoditiesQuery.data.map((c) => {
-                    const unitBadge = c.currency === "INDEX" ? "pts" : c.currency;
+                  {overviewCommodities.map((c) => {
+                    const display = formatCommodityDisplay(c.value, c.unit, c.currency, language);
                     return (
                       <div
                         key={c.code}
                         className="rounded-2xl border border-border/60 bg-card/70 p-4 backdrop-blur-md"
                       >
                         <p className="text-[11px] font-medium text-muted-foreground">
-                          {c.category} · {c.priceType} ({c.frequency})
+                          {localizeCategory(c.category, language)} · {localizePriceType(c.priceType, language)} (
+                          {localizeFrequency(c.frequency, language)})
                         </p>
                         <p className="mt-1 text-xs font-semibold text-foreground">
                           {c.names[language] ?? c.names["en-US"] ?? c.code}
                         </p>
                         <p className="mt-2 text-lg font-bold tabular-nums text-foreground">
-                          {formatNum(c.value, 2)}{" "}
-                          <span className="text-xs font-normal text-muted-foreground">{unitBadge}</span>
+                          {display.formattedValue}{" "}
+                          <span className="text-xs font-normal text-muted-foreground">{display.unitBadge}</span>
                         </p>
                         <p className="mt-1 text-[11px] text-muted-foreground">
                           {c.referenceDate} · {c.provider}
@@ -241,12 +286,12 @@ export default function OverviewPage() {
                 <LoadingCard />
               ) : calendarQuery.data && calendarQuery.data.items.length > 0 ? (
                 <div className="divide-y divide-border/50 rounded-2xl border border-border/60 bg-card/70 backdrop-blur-md">
-                  {calendarQuery.data.items.slice(0, 5).map((ev) => (
+                  {calendarQuery.data.items.slice(0, 6).map((ev) => (
                     <div key={ev.id} className="flex items-start justify-between gap-3 p-3.5 text-xs">
                       <div>
                         <p className="font-semibold text-foreground">{ev.title}</p>
                         <p className="mt-0.5 text-[11px] text-muted-foreground">
-                          {ev.country} · {ev.category} · {ev.sourceName}
+                          {ev.country} · {localizeCategory(ev.category, language)} · {ev.sourceName}
                         </p>
                       </div>
                       <span className="shrink-0 rounded-md bg-background/70 px-2 py-1 font-mono text-[11px] text-muted-foreground">

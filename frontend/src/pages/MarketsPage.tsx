@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ExternalLink, Search } from "lucide-react";
+import { ArrowUpDown, ExternalLink, Info, Search } from "lucide-react";
 import { Link, useRoute } from "wouter";
+import { FinancialSeriesChart } from "@/components/charts/FinancialSeriesChart";
 import {
   BackendUnavailableBanner,
   ErrorCard,
@@ -18,6 +19,12 @@ import { useLanguage } from "@/contexts/useLanguage";
 import { usePortalFavorites } from "@/hooks/usePortalFavorites";
 import { getPortalCopy } from "@/i18n/portalTranslations";
 import { isPlatformBackendConfigured, platformApi } from "@/services/platformApi";
+import {
+  formatCompactCurrency,
+  formatCryptoPrice,
+  formatMoney,
+  formatPercent,
+} from "@/utils/financialFormatters";
 
 const MARKET_TABS = [
   { slug: "br-equities" as const, key: "brEquities" as const, defaultSymbol: "BMFBOVESPA:PETR4" },
@@ -27,6 +34,20 @@ const MARKET_TABS = [
 ];
 
 const US_SYMBOLS = ["AAPL", "MSFT", "NVDA", "AMZN", "GOOGL", "META", "JPM", "TSLA", "V", "BRK-B"];
+const US_CIKS: Record<string, string> = {
+  AAPL: "0000320193",
+  MSFT: "0000789019",
+  NVDA: "0001045810",
+  AMZN: "0001018724",
+  GOOGL: "0001652044",
+  META: "0001326801",
+  JPM: "0000019617",
+  TSLA: "0001318605",
+  V: "0001403161",
+  "BRK-B": "0001067983",
+};
+
+type CryptoSortKey = "marketCap" | "price" | "changePercent" | "volume";
 
 export default function MarketsPage() {
   const [, params] = useRoute("/markets/:category");
@@ -45,13 +66,29 @@ export default function MarketsPage() {
 
   const [secSymbol, setSecSymbol] = useState("AAPL");
   const [cvmQuery, setCvmQuery] = useState("PETROBRAS");
+  const [selectedCvmCode, setSelectedCvmCode] = useState("9512");
+  const [cryptoFilter, setCryptoFilter] = useState("");
+  const [cryptoSort, setCryptoSort] = useState<CryptoSortKey>("marketCap");
+  const [cryptoSortAsc, setCryptoSortAsc] = useState(false);
+  const [selectedCrypto, setSelectedCrypto] = useState<string | null>("BTC");
+  const [nowMs] = useState(() => Date.now());
+
+  const cryptoTo = new Date(nowMs).toISOString().slice(0, 10);
+  const cryptoFrom = new Date(nowMs - 30 * 86400_000).toISOString().slice(0, 10);
 
   const activeTab = MARKET_TABS.find((m) => m.slug === category) ?? MARKET_TABS[0];
 
   const query = useQuery({
     queryKey: ["markets", category],
     queryFn: ({ signal }) => platformApi.getMarketCategory(category, signal),
-    enabled: backendEnabled,
+    enabled: backendEnabled && category === "crypto",
+  });
+
+  const cryptoDetailQuery = useQuery({
+    queryKey: ["markets", "crypto", "detail", selectedCrypto, cryptoFrom, cryptoTo],
+    queryFn: ({ signal }) =>
+      platformApi.getMarketAssetDetail("crypto", selectedCrypto!, cryptoFrom, cryptoTo, signal),
+    enabled: backendEnabled && category === "crypto" && Boolean(selectedCrypto),
   });
 
   const secQuery = useQuery({
@@ -66,15 +103,44 @@ export default function MarketsPage() {
     enabled: backendEnabled && category === "br-equities",
   });
 
-  const formatCompact = (val: number, unit: string) =>
+  const cvmDetailQuery = useQuery({
+    queryKey: ["fundamentals", "br", "detail", selectedCvmCode],
+    queryFn: ({ signal }) => platformApi.getBrFundamentals(selectedCvmCode, signal),
+    enabled: backendEnabled && category === "br-equities" && Boolean(selectedCvmCode),
+  });
+
+  const sortedCrypto = useMemo(() => {
+    const items = query.data?.items ?? [];
+    const q = cryptoFilter.trim().toLowerCase();
+    const filtered = q
+      ? items.filter(
+          (a) =>
+            a.symbol.toLowerCase().includes(q) ||
+            a.name.toLowerCase().includes(q) ||
+            a.canonicalId.toLowerCase().includes(q)
+        )
+      : items;
+
+    return [...filtered].sort((a, b) => {
+      const av = Number(a[cryptoSort] ?? 0);
+      const bv = Number(b[cryptoSort] ?? 0);
+      return cryptoSortAsc ? av - bv : bv - av;
+    });
+  }, [query.data?.items, cryptoFilter, cryptoSort, cryptoSortAsc]);
+
+  const toggleSort = (key: CryptoSortKey) => {
+    if (cryptoSort === key) {
+      setCryptoSortAsc((v) => !v);
+    } else {
+      setCryptoSort(key);
+      setCryptoSortAsc(false);
+    }
+  };
+
+  const formatSecMetric = (val: number, unit: string) =>
     unit === "USD/share"
-      ? new Intl.NumberFormat(isPt ? "pt-BR" : "en-US", { style: "currency", currency: "USD" }).format(val)
-      : new Intl.NumberFormat(isPt ? "pt-BR" : "en-US", {
-          style: "currency",
-          currency: "USD",
-          notation: "compact",
-          maximumFractionDigits: 2,
-        }).format(val);
+      ? formatMoney(val, "USD", language)
+      : formatCompactCurrency(val, "USD", language);
 
   return (
     <div className="space-y-6">
@@ -105,23 +171,45 @@ export default function MarketsPage() {
         <TradingViewAdvancedChart symbol={activeTab.defaultSymbol} height={440} />
       </div>
 
+      {/* Accurate, non-misleading scope disclosure for TradingView-powered categories */}
+      {category !== "crypto" && (
+        <div className="flex items-start gap-2 rounded-xl border border-primary/30 bg-primary/10 px-4 py-2.5 text-xs text-foreground">
+          <Info className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+          <span>
+            {category === "indices"
+              ? isPt
+                ? "Visualização pública via widgets oficiais TradingView. Ibovespa (B3), Nikkei 225, DAX 40 e CAC 40 representam índices oficiais; S&P 500, Nasdaq 100, Dow Jones e FTSE 100 utilizam referências indicativas CFD (FOREXCOM). Feeds REST programáticos de bolsa não são redistribuídos sem licença comercial — consulte "
+                : "Public display via official TradingView widgets. Ibovespa (B3), Nikkei 225, DAX 40, and CAC 40 represent official indices; S&P 500, Nasdaq 100, Dow Jones, and FTSE 100 use indicative FOREXCOM CFD references. Programmatic exchange REST feeds require commercial licensing — see "
+              : isPt
+                ? "Cotações públicas exibidas pelos widgets oficiais TradingView (somente exibição, sem persistência nem exportação CSV) complementadas por demonstrações contábeis oficiais abaixo. Detalhes de licenciamento de feeds REST (brapi, Alpha Vantage) em "
+                : "Public quotes displayed via official TradingView widgets (display-only, no persistence or CSV export) complemented by official accounting filings below. Programmatic REST feed licensing details (brapi, Alpha Vantage) on "}
+            <Link href="/sources" className="font-semibold text-primary underline">
+              {isPt ? "Fontes & Licenças" : "Sources & Licenses"}
+            </Link>
+            .
+          </span>
+        </div>
+      )}
+
       {/* Backend-powered official fundamentals / live crypto feed */}
       {!backendEnabled ? (
         <BackendUnavailableBanner />
       ) : (
         <div className="space-y-6">
-          {/* CVM Dados Abertos (Brazil listed companies) */}
+          {/* CVM Dados Abertos (Brazil listed companies + official DFP/ITR fundamentals) */}
           {category === "br-equities" && (
             <section className="space-y-4 rounded-2xl border border-border/60 bg-card/70 p-5 backdrop-blur-md">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h2 className="text-base font-bold text-foreground">
-                    {isPt ? "Companhias Abertas — CVM (Dados Abertos)" : "Brazilian Listed Companies — CVM Open Data"}
+                    {isPt
+                      ? "Companhias Abertas & Fundamentos Contábeis — CVM (DFP / ITR)"
+                      : "Brazilian Listed Companies & Official Accounting Filings — CVM (DFP / ITR)"}
                   </h2>
                   <p className="text-xs text-muted-foreground">
                     {isPt
-                      ? "Cadastro oficial de emissores ativos na CVM com acesso direto às demonstrações DFP/ITR."
-                      : "Official CVM active issuer registry with direct links to DFP/ITR filings."}
+                      ? "Cadastro deduplicado de emissores ativos na CVM. Selecione uma empresa para consultar demonstrações DFP/ITR oficiais."
+                      : "Deduplicated official CVM active issuer registry. Select a company to inspect official DFP/ITR financial statements."}
                   </p>
                 </div>
                 <div className="relative">
@@ -149,32 +237,164 @@ export default function MarketsPage() {
                         <th className="py-2 pr-3">{isPt ? "Razão Social" : "Legal Name"}</th>
                         <th className="py-2 pr-3">CNPJ</th>
                         <th className="py-2 pr-3">{isPt ? "Setor" : "Sector"}</th>
+                        <th className="py-2 pr-3">{isPt ? "Mercado" : "Market"}</th>
                         <th className="py-2">DFP/ITR</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-border/40">
-                      {(cvmQueryRes.data ?? []).map((c) => (
-                        <tr key={c.cvmCode}>
-                          <td className="py-2 pr-3 font-mono">{c.cvmCode}</td>
-                          <td className="py-2 pr-3 font-semibold text-foreground">{c.legalName}</td>
-                          <td className="py-2 pr-3 font-mono text-muted-foreground">{c.cnpj}</td>
-                          <td className="py-2 pr-3 text-muted-foreground">{c.sector}</td>
-                          <td className="py-2">
-                            <a
-                              href={c.sourceUrl}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="inline-flex items-center gap-1 text-primary hover:underline"
-                            >
-                              CVM <ExternalLink className="h-3 w-3" />
-                            </a>
-                          </td>
-                        </tr>
-                      ))}
+                      {(cvmQueryRes.data ?? []).map((c) => {
+                        const isSelected = c.cvmCode === selectedCvmCode;
+                        return (
+                          <tr
+                            key={`${c.cvmCode}-${c.cnpj}`}
+                            onClick={() => setSelectedCvmCode(c.cvmCode)}
+                            className={`cursor-pointer transition-colors ${
+                              isSelected ? "bg-primary/10" : "hover:bg-accent/30"
+                            }`}
+                          >
+                            <td className="py-2 pr-3 font-mono">{c.cvmCode}</td>
+                            <td className="py-2 pr-3 font-semibold text-foreground">{c.legalName}</td>
+                            <td className="py-2 pr-3 font-mono text-muted-foreground">{c.cnpj}</td>
+                            <td className="py-2 pr-3 text-muted-foreground">{c.sector}</td>
+                            <td className="py-2 pr-3 text-muted-foreground">{c.tradingMarkets || "—"}</td>
+                            <td className="py-2" onClick={(e) => e.stopPropagation()}>
+                              <a
+                                href={c.sourceUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex items-center gap-1 text-primary hover:underline"
+                              >
+                                RAD CVM <ExternalLink className="h-3 w-3" />
+                              </a>
+                            </td>
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
               )}
+
+              {/* Selected CVM Company Official DFP/ITR Fundamentals */}
+              <div className="rounded-xl border border-border/60 bg-background/50 p-4 space-y-3">
+                {cvmDetailQuery.isLoading ? (
+                  <LoadingCard label={isPt ? "Carregando demonstrações DFP/ITR da CVM..." : "Loading CVM DFP/ITR filings..."} />
+                ) : cvmDetailQuery.error ? (
+                  <ErrorCard message={(cvmDetailQuery.error as Error).message} onRetry={() => cvmDetailQuery.refetch()} />
+                ) : cvmDetailQuery.data ? (
+                  <>
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <div>
+                        <h3 className="font-bold text-foreground">
+                          {cvmDetailQuery.data.legalName} · CVM {cvmDetailQuery.data.cvmCode} · CNPJ {cvmDetailQuery.data.cnpj}
+                        </h3>
+                        <p className="text-[11px] text-muted-foreground">
+                          {cvmDetailQuery.data.sector} · {cvmDetailQuery.data.registrationCategory} ·{" "}
+                          {cvmDetailQuery.data.tradingMarkets}
+                        </p>
+                      </div>
+                      <a
+                        href={cvmDetailQuery.data.sourceUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
+                      >
+                        {isPt ? "Portal RAD CVM" : "CVM Official Filings"} <ExternalLink className="h-3 w-3" />
+                      </a>
+                    </div>
+
+                    {cvmDetailQuery.data.periods.length > 0 ? (
+                      <>
+                        {(() => {
+                          const latest = cvmDetailQuery.data.periods[0];
+                          return (
+                            <div className="space-y-3">
+                              <p className="text-[11px] font-medium text-primary">
+                                {latest.documentType} ({latest.statementScope}) · Ref: {latest.referenceDate} ·{" "}
+                                {isPt ? `Versão ${latest.version}` : `Version ${latest.version}`} ·{" "}
+                                {isPt ? `Escala original: ${latest.originalScale} → BRL` : `Original scale: ${latest.originalScale} → BRL`}
+                              </p>
+                              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                                {[
+                                  { label: isPt ? "Receita Líquida" : "Net Revenue", val: latest.revenue },
+                                  { label: isPt ? "Resultado Operacional (EBIT)" : "Operating Income (EBIT)", val: latest.operatingIncome },
+                                  { label: isPt ? "Lucro Líquido" : "Net Income", val: latest.netIncome },
+                                  { label: isPt ? "Ativo Total" : "Total Assets", val: latest.totalAssets },
+                                  { label: isPt ? "Passivo Exigível (2.01+2.02)" : "Total Liabilities (2.01+2.02)", val: latest.totalLiabilities },
+                                  { label: isPt ? "Patrimônio Líquido (2.03)" : "Shareholders' Equity (2.03)", val: latest.shareholdersEquity },
+                                ].map((m) => (
+                                  <div key={m.label} className="rounded-xl border border-border/60 bg-card/70 p-3">
+                                    <p className="text-[11px] text-muted-foreground">{m.label}</p>
+                                    <p className="mt-1 text-base font-bold tabular-nums text-foreground">
+                                      {formatCompactCurrency(m.val, "BRL", language)}
+                                    </p>
+                                  </div>
+                                ))}
+                              </div>
+                              <div className="flex flex-wrap gap-3 text-xs text-muted-foreground">
+                                <span>
+                                  {isPt ? "Margem Líquida:" : "Net Margin:"}{" "}
+                                  <strong className="text-foreground">{formatPercent(latest.netMarginPercent, language, 2)}</strong>
+                                </span>
+                                <span>
+                                  ROE:{" "}
+                                  <strong className="text-foreground">{formatPercent(latest.roePercent, language, 2)}</strong>
+                                </span>
+                                <span>
+                                  {isPt ? "Passivo / Ativo:" : "Liabilities / Assets:"}{" "}
+                                  <strong className="text-foreground">{formatPercent(latest.debtToAssetsPercent, language, 2)}</strong>
+                                </span>
+                              </div>
+                            </div>
+                          );
+                        })()}
+
+                        {cvmDetailQuery.data.periods.length > 1 && (
+                          <div className="overflow-x-auto pt-2">
+                            <table className="w-full text-left text-[11px]">
+                              <thead className="border-b border-border/60 text-muted-foreground">
+                                <tr>
+                                  <th className="py-1.5 pr-3">{isPt ? "Período" : "Period"}</th>
+                                  <th className="py-1.5 pr-3">{isPt ? "Doc." : "Form"}</th>
+                                  <th className="py-1.5 pr-3">{isPt ? "Receita" : "Revenue"}</th>
+                                  <th className="py-1.5 pr-3">{isPt ? "Lucro Líq." : "Net Income"}</th>
+                                  <th className="py-1.5 pr-3">{isPt ? "Ativo Total" : "Assets"}</th>
+                                  <th className="py-1.5">{isPt ? "Patrimônio Líq." : "Equity"}</th>
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-border/40">
+                                {cvmDetailQuery.data.periods.map((p) => (
+                                  <tr key={`${p.documentType}-${p.referenceDate}`}>
+                                    <td className="py-1.5 pr-3 font-mono">{p.referenceDate}</td>
+                                    <td className="py-1.5 pr-3">{p.documentType} ({p.statementScope})</td>
+                                    <td className="py-1.5 pr-3 font-mono tabular-nums">{formatCompactCurrency(p.revenue, "BRL", language)}</td>
+                                    <td className="py-1.5 pr-3 font-mono tabular-nums">{formatCompactCurrency(p.netIncome, "BRL", language)}</td>
+                                    <td className="py-1.5 pr-3 font-mono tabular-nums">{formatCompactCurrency(p.totalAssets, "BRL", language)}</td>
+                                    <td className="py-1.5 font-mono tabular-nums">{formatCompactCurrency(p.shareholdersEquity, "BRL", language)}</td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        )}
+                      </>
+                    ) : (
+                      <p className="text-xs text-muted-foreground">
+                        {isPt
+                          ? "Nenhuma demonstração DFP/ITR encontrada nos arquivos recentes para este código CVM."
+                          : "No recent DFP/ITR filings found in the CVM archives for this issuer."}
+                      </p>
+                    )}
+
+                    <p className="text-[11px] text-muted-foreground">{cvmDetailQuery.data.methodologyNote}</p>
+                    <ProvenanceBar
+                      provider={cvmDetailQuery.data.provider}
+                      timestamp={cvmDetailQuery.data.fetchedAtUtc}
+                      attribution={cvmDetailQuery.data.attribution}
+                    />
+                  </>
+                ) : null}
+              </div>
             </section>
           )}
 
@@ -211,11 +431,35 @@ export default function MarketsPage() {
               </div>
 
               {secQuery.isLoading ? (
-                <LoadingCard />
+                <LoadingCard label={isPt ? "Consultando XBRL oficial na SEC EDGAR..." : "Querying official SEC EDGAR XBRL..."} />
               ) : secQuery.error ? (
-                <ErrorCard message={(secQuery.error as Error).message} onRetry={() => secQuery.refetch()} />
+                <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 text-xs text-foreground space-y-2">
+                  <p className="font-semibold">
+                    {isPt
+                      ? `Consulta automatizada SEC EDGAR temporariamente indisponível para ${secSymbol}.`
+                      : `Automated SEC EDGAR lookup is temporarily unavailable for ${secSymbol}.`}
+                  </p>
+                  <div className="flex flex-wrap items-center gap-3">
+                    <a
+                      href={`https://www.sec.gov/edgar/browse/?CIK=${US_CIKS[secSymbol] ?? ""}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 font-semibold text-primary hover:underline"
+                    >
+                      {isPt ? "Abrir demonstrações oficiais na SEC EDGAR" : "Open official filings on SEC EDGAR"}{" "}
+                      <ExternalLink className="h-3 w-3" />
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() => secQuery.refetch()}
+                      className="rounded-lg border border-border bg-background px-2.5 py-1 text-xs font-medium hover:bg-accent"
+                    >
+                      {isPt ? "Tentar novamente" : "Retry"}
+                    </button>
+                  </div>
+                </div>
               ) : secQuery.data ? (
-                <div className="space-y-3">
+                <div className="space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                     <span className="font-bold text-foreground">
                       {secQuery.data.entityName} (CIK {secQuery.data.cik})
@@ -226,7 +470,7 @@ export default function MarketsPage() {
                       rel="noreferrer"
                       className="inline-flex items-center gap-1 text-primary hover:underline"
                     >
-                      SEC EDGAR Filings <ExternalLink className="h-3 w-3" />
+                      {isPt ? "Demonstrações SEC EDGAR" : "SEC EDGAR Filings"} <ExternalLink className="h-3 w-3" />
                     </a>
                   </div>
                   <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -236,12 +480,47 @@ export default function MarketsPage() {
                           {isPt ? m.labelPtBr : m.labelEnUs} ({m.form} · {m.fiscalPeriod})
                         </p>
                         <p className="mt-1 text-lg font-bold tabular-nums text-foreground">
-                          {formatCompact(m.value, m.unit)}
+                          {formatSecMetric(m.value, m.unit)}
                         </p>
-                        <p className="mt-0.5 text-[10px] text-muted-foreground">Ref: {m.endDate}</p>
+                        <p className="mt-0.5 text-[10px] text-muted-foreground">
+                          Ref: {m.endDate} · US-GAAP: {m.tag}
+                        </p>
                       </div>
                     ))}
                   </div>
+
+                  {secQuery.data.annualHistory && secQuery.data.annualHistory.length > 0 && (
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left text-[11px]">
+                        <thead className="border-b border-border/60 text-muted-foreground">
+                          <tr>
+                            <th className="py-1.5 pr-3">{isPt ? "Ano Fiscal" : "Fiscal Year"}</th>
+                            <th className="py-1.5 pr-3">{isPt ? "Encerramento" : "Period End"}</th>
+                            <th className="py-1.5 pr-3">{isPt ? "Receita" : "Revenue"}</th>
+                            <th className="py-1.5 pr-3">{isPt ? "Lucro Líq." : "Net Income"}</th>
+                            <th className="py-1.5 pr-3">{isPt ? "Ativos" : "Assets"}</th>
+                            <th className="py-1.5">{isPt ? "Patrimônio" : "Equity"}</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-border/40">
+                          {secQuery.data.annualHistory.map((row) => (
+                            <tr key={row.fiscalYear}>
+                              <td className="py-1.5 pr-3 font-semibold">FY {row.fiscalYear} ({row.form})</td>
+                              <td className="py-1.5 pr-3 font-mono">{row.endDate}</td>
+                              <td className="py-1.5 pr-3 font-mono tabular-nums">{formatCompactCurrency(row.revenue, "USD", language)}</td>
+                              <td className="py-1.5 pr-3 font-mono tabular-nums">{formatCompactCurrency(row.netIncome, "USD", language)}</td>
+                              <td className="py-1.5 pr-3 font-mono tabular-nums">{formatCompactCurrency(row.totalAssets, "USD", language)}</td>
+                              <td className="py-1.5 font-mono tabular-nums">{formatCompactCurrency(row.stockholdersEquity, "USD", language)}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+
+                  {secQuery.data.methodologyNote && (
+                    <p className="text-[11px] text-muted-foreground">{secQuery.data.methodologyNote}</p>
+                  )}
                   <ProvenanceBar
                     provider={secQuery.data.provider}
                     timestamp={secQuery.data.fetchedAtUtc}
@@ -252,73 +531,177 @@ export default function MarketsPage() {
             </section>
           )}
 
-          {/* Live REST market snapshots when provider is enabled (e.g. CoinGecko Demo) */}
-          {query.isLoading ? (
-            <LoadingCard />
-          ) : query.error ? (
-            <ErrorCard message={(query.error as Error).message} onRetry={() => query.refetch()} />
-          ) : query.data && !query.data.isAvailable ? (
-            <ProviderUnavailableCard
-              reason={query.data.unavailabilityReason}
-              provider={query.data.provider}
-            />
-          ) : query.data ? (
-            <div className="space-y-4">
-              <div className="overflow-x-auto rounded-2xl border border-border/60 bg-card/70 backdrop-blur-md">
-                <table className="w-full text-left text-xs">
-                  <thead className="border-b border-border/60 text-muted-foreground">
-                    <tr>
-                      <th className="px-4 py-3">{isPt ? "Ativo" : "Asset"}</th>
-                      <th className="px-4 py-3">{isPt ? "Preço" : "Price"}</th>
-                      <th className="px-4 py-3">24h %</th>
-                      <th className="px-4 py-3">Volume</th>
-                      <th className="px-4 py-3">Market Cap</th>
-                      <th className="px-4 py-3">{isPt ? "Favorito" : "Favorite"}</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-border/40">
-                    {query.data.items.map((asset) => (
-                      <tr key={asset.canonicalId} className="hover:bg-accent/30">
-                        <td className="px-4 py-3">
-                          <p className="font-semibold text-foreground">{asset.symbol}</p>
-                          <p className="text-[11px] text-muted-foreground">{asset.name}</p>
-                        </td>
-                        <td className="px-4 py-3 font-mono tabular-nums">
-                          {asset.price} {asset.tradingCurrency}
-                        </td>
-                        <td className="px-4 py-3 font-mono tabular-nums">
-                          {asset.changePercent ? `${asset.changePercent}%` : "—"}
-                        </td>
-                        <td className="px-4 py-3 font-mono tabular-nums">{asset.volume ?? "—"}</td>
-                        <td className="px-4 py-3 font-mono tabular-nums">{asset.marketCap ?? "—"}</td>
-                        <td className="px-4 py-3">
-                          <FavoriteToggleButton
-                            active={isFavorite(asset.canonicalId)}
-                            label={`Favorite ${asset.symbol}`}
-                            onClick={() =>
-                              toggleFavorite({
-                                canonicalId: asset.canonicalId,
-                                symbol: asset.symbol,
-                                name: asset.name,
-                                assetClass: asset.assetClass,
-                                route: `/markets/${category}`,
-                              })
-                            }
-                          />
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-              {query.data.provider && (
-                <ProvenanceBar
-                  provider={query.data.provider.displayName}
-                  attribution={query.data.provider.attributionText}
+          {/* Live CoinGecko Demo crypto panel (ephemeral Redis cache, NO CSV export per license) */}
+          {category === "crypto" && (
+            <>
+              {query.isLoading ? (
+                <LoadingCard />
+              ) : query.error ? (
+                <ErrorCard message={(query.error as Error).message} onRetry={() => query.refetch()} />
+              ) : query.data && !query.data.isAvailable ? (
+                <ProviderUnavailableCard
+                  reason={query.data.unavailabilityReason}
+                  provider={query.data.provider}
                 />
-              )}
-            </div>
-          ) : null}
+              ) : query.data ? (
+                <div className="space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/30 bg-primary/10 px-4 py-2.5 text-xs text-foreground">
+                    <div className="flex items-start gap-2">
+                      <Info className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+                      <span>
+                        {isPt
+                          ? "Cotações agregadas em USD via CoinGecko Demo API (cache efêmero em Redis <=10 min; sem persistência em PostgreSQL e sem exportação CSV por conformidade de licença). Os widgets TradingView acima exibem pares USDT na Binance."
+                          : "Aggregated USD prices via CoinGecko Demo API (ephemeral Redis cache <=10 min; no PostgreSQL persistence and no CSV export per license terms). TradingView widgets above display Binance USDT pairs."}
+                      </span>
+                    </div>
+                    <div className="relative">
+                      <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-muted-foreground" />
+                      <input
+                        type="search"
+                        value={cryptoFilter}
+                        onChange={(e) => setCryptoFilter(e.target.value)}
+                        placeholder={isPt ? "Filtrar criptoativo..." : "Filter crypto asset..."}
+                        className="rounded-lg border border-border bg-background py-1.5 pl-8 pr-3 text-xs"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="overflow-x-auto rounded-2xl border border-border/60 bg-card/70 backdrop-blur-md">
+                    <table className="w-full text-left text-xs">
+                      <thead className="border-b border-border/60 text-muted-foreground">
+                        <tr>
+                          <th className="px-4 py-3">{isPt ? "Ativo" : "Asset"}</th>
+                          <th className="px-4 py-3">
+                            <button type="button" onClick={() => toggleSort("price")} className="inline-flex items-center gap-1 hover:text-foreground">
+                              {isPt ? "Preço (USD)" : "Price (USD)"} <ArrowUpDown className="h-3 w-3" />
+                            </button>
+                          </th>
+                          <th className="px-4 py-3">
+                            <button type="button" onClick={() => toggleSort("changePercent")} className="inline-flex items-center gap-1 hover:text-foreground">
+                              24h % <ArrowUpDown className="h-3 w-3" />
+                            </button>
+                          </th>
+                          <th className="px-4 py-3">
+                            <button type="button" onClick={() => toggleSort("volume")} className="inline-flex items-center gap-1 hover:text-foreground">
+                              {isPt ? "Volume 24h" : "24h Volume"} <ArrowUpDown className="h-3 w-3" />
+                            </button>
+                          </th>
+                          <th className="px-4 py-3">
+                            <button type="button" onClick={() => toggleSort("marketCap")} className="inline-flex items-center gap-1 hover:text-foreground">
+                              {isPt ? "Capitalização" : "Market Cap"} <ArrowUpDown className="h-3 w-3" />
+                            </button>
+                          </th>
+                          <th className="px-4 py-3">{isPt ? "Atualizado" : "Updated"}</th>
+                          <th className="px-4 py-3">{isPt ? "Favorito" : "Favorite"}</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-border/40">
+                        {sortedCrypto.map((asset) => {
+                          const changeVal = Number(asset.changePercent ?? 0);
+                          const isSelected = selectedCrypto === asset.symbol;
+                          return (
+                            <tr
+                              key={asset.canonicalId}
+                              onClick={() => setSelectedCrypto(asset.symbol)}
+                              className={`cursor-pointer transition-colors ${
+                                isSelected ? "bg-primary/10" : "hover:bg-accent/30"
+                              }`}
+                            >
+                              <td className="px-4 py-3">
+                                <p className="font-semibold text-foreground">{asset.symbol}</p>
+                                <p className="text-[11px] text-muted-foreground">{asset.name}</p>
+                              </td>
+                              <td className="px-4 py-3 font-mono tabular-nums font-semibold">
+                                {formatCryptoPrice(asset.price, asset.tradingCurrency, language)}
+                              </td>
+                              <td
+                                className={`px-4 py-3 font-mono tabular-nums font-medium ${
+                                  changeVal > 0
+                                    ? "text-emerald-500"
+                                    : changeVal < 0
+                                      ? "text-destructive"
+                                      : "text-muted-foreground"
+                                }`}
+                              >
+                                {asset.changePercent
+                                  ? formatPercent(asset.changePercent, language, 2, true)
+                                  : "—"}
+                              </td>
+                              <td className="px-4 py-3 font-mono tabular-nums">
+                                {formatCompactCurrency(asset.volume, asset.tradingCurrency, language)}
+                              </td>
+                              <td className="px-4 py-3 font-mono tabular-nums">
+                                {formatCompactCurrency(asset.marketCap, asset.tradingCurrency, language)}
+                              </td>
+                              <td className="px-4 py-3 font-mono text-[11px] text-muted-foreground">
+                                {new Date(asset.quoteTimestamp).toLocaleTimeString(isPt ? "pt-BR" : "en-US", {
+                                  hour: "2-digit",
+                                  minute: "2-digit",
+                                })}
+                              </td>
+                              <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
+                                <FavoriteToggleButton
+                                  active={isFavorite(asset.canonicalId)}
+                                  label={isPt ? `Favoritar ${asset.symbol}` : `Favorite ${asset.symbol}`}
+                                  onClick={() =>
+                                    toggleFavorite({
+                                      canonicalId: asset.canonicalId,
+                                      symbol: asset.symbol,
+                                      name: asset.name,
+                                      assetClass: asset.assetClass,
+                                      route: `/markets/${category}`,
+                                    })
+                                  }
+                                />
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  {/* Authorized CoinGecko 30D historical chart (ephemeral Redis cache, no CSV export) */}
+                  {selectedCrypto && cryptoDetailQuery.data && cryptoDetailQuery.data.history.length > 0 && (
+                    <FinancialSeriesChart
+                      title={
+                        isPt
+                          ? `${selectedCrypto} — Histórico Agregado 30D (USD · CoinGecko Demo)`
+                          : `${selectedCrypto} — 30D Aggregated History (USD · CoinGecko Demo)`
+                      }
+                      points={cryptoDetailQuery.data.history.map((b) => ({
+                        time: b.timestamp.slice(0, 10),
+                        value: Number(b.close),
+                      }))}
+                      unit={
+                        isPt
+                          ? "Preço agregado diário em USD · Somente exibição (sem exportação CSV)"
+                          : "Daily aggregated USD price · Display-only (no CSV export)"
+                      }
+                    />
+                  )}
+
+                  {/* Mandatory CoinGecko attribution with direct hyperlink */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+                    {query.data.provider && (
+                      <ProvenanceBar
+                        provider={query.data.provider.displayName}
+                        attribution={query.data.provider.attributionText}
+                      />
+                    )}
+                    <a
+                      href="https://www.coingecko.com/en/api"
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
+                    >
+                      Data provided by CoinGecko <ExternalLink className="h-3 w-3" />
+                    </a>
+                  </div>
+                </div>
+              ) : null}
+            </>
+          )}
         </div>
       )}
     </div>

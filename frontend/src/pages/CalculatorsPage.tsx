@@ -2,24 +2,28 @@ import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { AlertCircle } from "lucide-react";
 import { FinancialSeriesChart } from "@/components/charts/FinancialSeriesChart";
+import { SimulationElapsedChart } from "@/components/charts/SimulationElapsedChart";
 import { BackendUnavailableBanner, ErrorCard } from "@/components/portal/StateCards";
 import { useLanguage } from "@/contexts/useLanguage";
 import { getPortalCopy } from "@/i18n/portalTranslations";
 import { isPlatformBackendConfigured, platformApi } from "@/services/platformApi";
+import { formatMoney, formatNumber, formatPercent } from "@/utils/financialFormatters";
 
 type CalcTab = "compound" | "fixedIncome" | "compare" | "inflation" | "realReturn" | "intlPurchase";
 
 export default function CalculatorsPage() {
   const { language } = useLanguage();
+  const isPt = language === "pt-BR";
   const t = getPortalCopy(language);
   const backendEnabled = isPlatformBackendConfigured();
   const [tab, setTab] = useState<CalcTab>("compound");
 
-  // Compound Interest state
+  // 1. Compound Interest state
   const [ciPrincipal, setCiPrincipal] = useState("10000");
   const [ciMonthly, setCiMonthly] = useState("500");
   const [ciRate, setCiRate] = useState("12");
   const [ciPeriodicity, setCiPeriodicity] = useState<"Annual" | "Monthly">("Annual");
+  const [ciTiming, setCiTiming] = useState<"EndOfPeriod" | "BeginningOfPeriod">("EndOfPeriod");
   const [ciMonths, setCiMonths] = useState(24);
   const ciMutation = useMutation({
     mutationFn: () =>
@@ -30,18 +34,20 @@ export default function CalculatorsPage() {
         ratePercent: ciRate,
         ratePeriodicity: ciPeriodicity,
         months: ciMonths,
+        contributionTiming: ciTiming,
       }),
   });
 
-  // Fixed Income state
+  // 2. Fixed Income state
   const [fiType, setFiType] = useState<"Prefixed" | "PostFixedCdi" | "InflationLinked">("PostFixedCdi");
   const [fiPrincipal, setFiPrincipal] = useState("10000");
   const [fiMonthly, setFiMonthly] = useState("0");
   const [fiMonths, setFiMonths] = useState(24);
   const [fiRate, setFiRate] = useState("100");
-  const [fiBenchmark, setFiBenchmark] = useState("13.25");
+  const [fiBenchmark, setFiBenchmark] = useState("13.75");
   const [fiInflation, setFiInflation] = useState("4.5");
   const [fiTaxRegime, setFiTaxRegime] = useState<"BrazilRegressiveIr" | "Exempt" | "Custom">("BrazilRegressiveIr");
+  const [fiCustomTax, setFiCustomTax] = useState("15");
   const [fiFee, setFiFee] = useState("0");
   const fiMutation = useMutation({
     mutationFn: () =>
@@ -56,19 +62,20 @@ export default function CalculatorsPage() {
         benchmarkAnnualRatePercent: fiType === "PostFixedCdi" ? Number(fiBenchmark) : null,
         annualInflationRatePercent: fiType === "InflationLinked" ? Number(fiInflation) : null,
         taxRegime: fiTaxRegime,
+        customTaxRatePercent: fiTaxRegime === "Custom" ? Number(fiCustomTax) : null,
         annualFeePercent: fiFee,
       }),
   });
 
-  // Comparison state
+  // 3. Comparison state
   const [cmpPrincipal, setCmpPrincipal] = useState("20000");
   const [cmpMonths, setCmpMonths] = useState(24);
-  const [cmpCdiRate, setCmpCdiRate] = useState("13.25");
+  const [cmpCdiRate, setCmpCdiRate] = useState("13.75");
   const cmpMutation = useMutation({
     mutationFn: () =>
       platformApi.compareInvestments([
         {
-          label: "CDB 100% CDI (IR Regressivo)",
+          label: isPt ? "CDB 100% CDI (IR Regressivo)" : "CDB 100% CDI (Regressive IR)",
           productType: "PostFixedCdi",
           currency: "BRL",
           initialPrincipal: cmpPrincipal,
@@ -80,7 +87,7 @@ export default function CalculatorsPage() {
           annualFeePercent: "0",
         },
         {
-          label: "LCI/LCA 90% CDI (Isento IR)",
+          label: isPt ? "LCI/LCA 90% CDI (Isento IR)" : "LCI/LCA 90% CDI (Tax-Exempt)",
           productType: "PostFixedCdi",
           currency: "BRL",
           initialPrincipal: cmpPrincipal,
@@ -92,7 +99,7 @@ export default function CalculatorsPage() {
           annualFeePercent: "0",
         },
         {
-          label: "Tesouro Prefixado 12.5% a.a.",
+          label: isPt ? "Tesouro Prefixado 12,5% a.a." : "Fixed-Rate Treasury 12.5% p.a.",
           productType: "Prefixed",
           currency: "BRL",
           initialPrincipal: cmpPrincipal,
@@ -105,9 +112,9 @@ export default function CalculatorsPage() {
       ]),
   });
 
-  // Real IPCA Inflation Correction state
+  // 4. Real IPCA Inflation Correction state
   const [infAmount, setInfAmount] = useState("1000");
-  const [infStart, setInfStart] = useState("2023-01-01");
+  const [infStart, setInfStart] = useState("2024-01-01");
   const [infEnd, setInfEnd] = useState(new Date().toISOString().slice(0, 10));
   const infMutation = useMutation({
     mutationFn: () =>
@@ -119,7 +126,7 @@ export default function CalculatorsPage() {
       }),
   });
 
-  // Real Return (Fisher)
+  // 5. Real Return (Fisher)
   const [rrNominal, setRrNominal] = useState("13.5");
   const [rrInflation, setRrInflation] = useState("4.5");
   const rrMutation = useMutation({
@@ -130,12 +137,12 @@ export default function CalculatorsPage() {
       }),
   });
 
-  // International Purchase
+  // 6. International Purchase — Current statutory Brazil IOF rate: 3.5% (Decreto nº 12.499/2025)
   const [ipAmount, setIpAmount] = useState("250");
   const [ipCurrency, setIpCurrency] = useState("USD");
   const [ipSpread, setIpSpread] = useState("4.0");
   const [ipFee, setIpFee] = useState("0");
-  const [ipTax, setIpTax] = useState("3.38");
+  const [ipTax, setIpTax] = useState("3.5");
   const ipMutation = useMutation({
     mutationFn: () =>
       platformApi.calculateInternationalPurchase({
@@ -157,12 +164,6 @@ export default function CalculatorsPage() {
     { id: "realReturn", label: t.calculators.tabs.realReturn },
     { id: "intlPurchase", label: t.calculators.tabs.intlPurchase },
   ];
-
-  const baseYear = new Date().getUTCFullYear();
-  const monthToIso = (m: number) => {
-    const d = new Date(Date.UTC(baseYear, m, 1));
-    return d.toISOString().slice(0, 10);
-  };
 
   return (
     <div className="space-y-6">
@@ -202,28 +203,39 @@ export default function CalculatorsPage() {
           <div className="rounded-2xl border border-border/60 bg-card/70 p-6 backdrop-blur-md space-y-5">
             {tab === "compound" && (
               <>
-                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
                   <label className="text-xs space-y-1">
-                    <span className="text-muted-foreground">Capital inicial (BRL)</span>
+                    <span className="text-muted-foreground">
+                      {isPt ? "Capital inicial (R$)" : "Initial principal (BRL)"}
+                    </span>
                     <input value={ciPrincipal} onChange={(e) => setCiPrincipal(e.target.value)} type="number" className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm" />
                   </label>
                   <label className="text-xs space-y-1">
-                    <span className="text-muted-foreground">Aporte mensal (BRL)</span>
+                    <span className="text-muted-foreground">
+                      {isPt ? "Aporte mensal (R$)" : "Monthly contribution (BRL)"}
+                    </span>
                     <input value={ciMonthly} onChange={(e) => setCiMonthly(e.target.value)} type="number" className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm" />
                   </label>
                   <label className="text-xs space-y-1">
-                    <span className="text-muted-foreground">Taxa (%)</span>
+                    <span className="text-muted-foreground">{isPt ? "Taxa (%)" : "Rate (%)"}</span>
                     <input value={ciRate} onChange={(e) => setCiRate(e.target.value)} type="number" step="0.01" className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm" />
                   </label>
                   <label className="text-xs space-y-1">
-                    <span className="text-muted-foreground">Periodicidade</span>
+                    <span className="text-muted-foreground">{isPt ? "Periodicidade" : "Periodicity"}</span>
                     <select value={ciPeriodicity} onChange={(e) => setCiPeriodicity(e.target.value as "Annual" | "Monthly")} className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm">
-                      <option value="Annual">Anual (% a.a.)</option>
-                      <option value="Monthly">Mensal (% a.m.)</option>
+                      <option value="Annual">{isPt ? "Anual (% a.a.)" : "Annual (% p.a.)"}</option>
+                      <option value="Monthly">{isPt ? "Mensal (% a.m.)" : "Monthly (% p.m.)"}</option>
                     </select>
                   </label>
                   <label className="text-xs space-y-1">
-                    <span className="text-muted-foreground">Prazo (meses)</span>
+                    <span className="text-muted-foreground">{isPt ? "Momento do aporte" : "Contribution timing"}</span>
+                    <select value={ciTiming} onChange={(e) => setCiTiming(e.target.value as "EndOfPeriod" | "BeginningOfPeriod")} className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm">
+                      <option value="EndOfPeriod">{isPt ? "Fim do período" : "End of period"}</option>
+                      <option value="BeginningOfPeriod">{isPt ? "Início do período" : "Beginning of period"}</option>
+                    </select>
+                  </label>
+                  <label className="text-xs space-y-1">
+                    <span className="text-muted-foreground">{isPt ? "Prazo (meses)" : "Horizon (months)"}</span>
                     <input value={ciMonths} onChange={(e) => setCiMonths(Number(e.target.value))} type="number" min={1} max={1200} className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm" />
                   </label>
                 </div>
@@ -235,34 +247,48 @@ export default function CalculatorsPage() {
                   <div className="space-y-4">
                     <div className="grid gap-3 sm:grid-cols-3">
                       <div className="rounded-xl border border-border/60 bg-background/60 p-4">
-                        <p className="text-xs text-muted-foreground">Total Investido</p>
-                        <p className="mt-1 text-xl font-bold tabular-nums">{ciMutation.data.totalContributed} BRL</p>
+                        <p className="text-xs text-muted-foreground">
+                          {isPt ? "Total Investido" : "Total Invested"}
+                        </p>
+                        <p className="mt-1 text-xl font-bold tabular-nums">
+                          {formatMoney(ciMutation.data.totalContributed, ciMutation.data.currency, language)}
+                        </p>
                       </div>
                       <div className="rounded-xl border border-border/60 bg-background/60 p-4">
-                        <p className="text-xs text-muted-foreground">Juros Acumulados</p>
-                        <p className="mt-1 text-xl font-bold tabular-nums text-emerald-500">{ciMutation.data.totalInterest} BRL</p>
+                        <p className="text-xs text-muted-foreground">
+                          {isPt ? "Juros Acumulados" : "Accumulated Interest"}
+                        </p>
+                        <p className="mt-1 text-xl font-bold tabular-nums text-emerald-500">
+                          {formatMoney(ciMutation.data.totalInterest, ciMutation.data.currency, language)}
+                        </p>
                       </div>
                       <div className="rounded-xl border border-primary/40 bg-primary/10 p-4">
-                        <p className="text-xs text-muted-foreground">Montante Final</p>
-                        <p className="mt-1 text-xl font-bold tabular-nums">{ciMutation.data.finalBalance} BRL</p>
+                        <p className="text-xs text-muted-foreground">
+                          {isPt ? "Montante Final" : "Final Balance"}
+                        </p>
+                        <p className="mt-1 text-xl font-bold tabular-nums">
+                          {formatMoney(ciMutation.data.finalBalance, ciMutation.data.currency, language)}
+                        </p>
                       </div>
                     </div>
-                    <FinancialSeriesChart
+                    <p className="text-[11px] text-muted-foreground">
+                      {isPt
+                        ? `Taxa efetiva: ${formatPercent(ciMutation.data.effectiveAnnualRatePercent, language, 2)} a.a. (${formatPercent(ciMutation.data.effectiveMonthlyRatePercent, language, 4)} a.m.)`
+                        : `Effective rate: ${formatPercent(ciMutation.data.effectiveAnnualRatePercent, language, 2)} p.a. (${formatPercent(ciMutation.data.effectiveMonthlyRatePercent, language, 4)} p.m.)`}
+                    </p>
+                    <SimulationElapsedChart
                       title={
-                        language === "pt-BR"
+                        isPt
                           ? `Evolução Patrimonial Simulada (${ciMutation.data.months} meses decorridos)`
                           : `Simulated Balance Evolution (${ciMutation.data.months} elapsed months)`
                       }
-                      points={ciMutation.data.evolution.map((p) => ({
-                        time: monthToIso(p.month),
-                        value: Number(p.balance),
-                      }))}
-                      unit={
-                        language === "pt-BR"
-                          ? "Projeção determinística com capitalização mensal e aportes no fim do período (eixo em meses decorridos)."
-                          : ciMutation.data.methodologyNote
+                      subtitle={
+                        isPt
+                          ? "Projeção determinística com capitalização mensal (eixo horizontal em meses decorridos 0..N)."
+                          : "Deterministic monthly compounding projection (X-axis in elapsed months 0..N)."
                       }
-                      disableSma
+                      points={ciMutation.data.evolution}
+                      currency={ciMutation.data.currency}
                     />
                   </div>
                 )}
@@ -273,50 +299,57 @@ export default function CalculatorsPage() {
               <>
                 <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                   <label className="text-xs space-y-1">
-                    <span className="text-muted-foreground">Indexador</span>
+                    <span className="text-muted-foreground">{isPt ? "Indexador" : "Product type"}</span>
                     <select value={fiType} onChange={(e) => setFiType(e.target.value as typeof fiType)} className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm">
-                      <option value="Prefixed">Prefixado (% a.a.)</option>
-                      <option value="PostFixedCdi">Pós-fixado (% do CDI)</option>
-                      <option value="InflationLinked">IPCA + Spread (% a.a.)</option>
+                      <option value="Prefixed">{isPt ? "Prefixado (% a.a.)" : "Prefixed (% p.a.)"}</option>
+                      <option value="PostFixedCdi">{isPt ? "Pós-fixado (% do CDI)" : "Post-fixed (% of CDI)"}</option>
+                      <option value="InflationLinked">{isPt ? "IPCA + Spread (% a.a.)" : "IPCA + Spread (% p.a.)"}</option>
                     </select>
                   </label>
                   <label className="text-xs space-y-1">
-                    <span className="text-muted-foreground">Aporte inicial (BRL)</span>
+                    <span className="text-muted-foreground">{isPt ? "Aporte inicial (R$)" : "Initial deposit (BRL)"}</span>
                     <input value={fiPrincipal} onChange={(e) => setFiPrincipal(e.target.value)} type="number" className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm" />
                   </label>
                   <label className="text-xs space-y-1">
-                    <span className="text-muted-foreground">Aporte mensal (BRL)</span>
+                    <span className="text-muted-foreground">{isPt ? "Aporte mensal (R$)" : "Monthly deposit (BRL)"}</span>
                     <input value={fiMonthly} onChange={(e) => setFiMonthly(e.target.value)} type="number" className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm" />
                   </label>
                   <label className="text-xs space-y-1">
-                    <span className="text-muted-foreground">Prazo (meses)</span>
-                    <input value={fiMonths} onChange={(e) => setFiMonths(Number(e.target.value))} type="number" className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm" />
+                    <span className="text-muted-foreground">{isPt ? "Prazo (meses)" : "Term (months)"}</span>
+                    <input value={fiMonths} onChange={(e) => setFiMonths(Number(e.target.value))} type="number" min={1} max={1200} className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm" />
                   </label>
                   <label className="text-xs space-y-1">
-                    <span className="text-muted-foreground">Taxa / % CDI / Spread</span>
+                    <span className="text-muted-foreground">{isPt ? "Taxa / % CDI / Spread" : "Rate / % CDI / Spread"}</span>
                     <input value={fiRate} onChange={(e) => setFiRate(e.target.value)} type="number" step="0.01" className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm" />
                   </label>
                   {fiType === "PostFixedCdi" && (
                     <label className="text-xs space-y-1">
-                      <span className="text-muted-foreground">CDI anual estimado (%)</span>
+                      <span className="text-muted-foreground">{isPt ? "CDI anual estimado (%)" : "Estimated annual CDI (%)"}</span>
                       <input value={fiBenchmark} onChange={(e) => setFiBenchmark(e.target.value)} type="number" step="0.01" className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm" />
                     </label>
                   )}
                   {fiType === "InflationLinked" && (
                     <label className="text-xs space-y-1">
-                      <span className="text-muted-foreground">Inflação anual estimada (%)</span>
+                      <span className="text-muted-foreground">{isPt ? "Inflação anual estimada (%)" : "Estimated annual inflation (%)"}</span>
                       <input value={fiInflation} onChange={(e) => setFiInflation(e.target.value)} type="number" step="0.01" className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm" />
                     </label>
                   )}
                   <label className="text-xs space-y-1">
-                    <span className="text-muted-foreground">Tributação</span>
+                    <span className="text-muted-foreground">{isPt ? "Tributação" : "Tax regime"}</span>
                     <select value={fiTaxRegime} onChange={(e) => setFiTaxRegime(e.target.value as typeof fiTaxRegime)} className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm">
-                      <option value="BrazilRegressiveIr">IR Regressivo (Lei 11.033/04)</option>
-                      <option value="Exempt">Isento (LCI/LCA/CRI/CRA)</option>
+                      <option value="BrazilRegressiveIr">{isPt ? "IR Regressivo (Lei 11.033/04)" : "Brazil Regressive IR (Law 11.033/04)"}</option>
+                      <option value="Exempt">{isPt ? "Isento (LCI/LCA/CRI/CRA)" : "Tax-Exempt (LCI/LCA/CRI/CRA)"}</option>
+                      <option value="Custom">{isPt ? "Alíquota personalizada" : "Custom tax rate"}</option>
                     </select>
                   </label>
+                  {fiTaxRegime === "Custom" && (
+                    <label className="text-xs space-y-1">
+                      <span className="text-muted-foreground">{isPt ? "Alíquota IR (%)" : "Custom tax (%)"}</span>
+                      <input value={fiCustomTax} onChange={(e) => setFiCustomTax(e.target.value)} type="number" step="0.5" className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm" />
+                    </label>
+                  )}
                   <label className="text-xs space-y-1">
-                    <span className="text-muted-foreground">Taxa custódia/adm (% a.a.)</span>
+                    <span className="text-muted-foreground">{isPt ? "Taxa custódia/adm (% a.a.)" : "Custody/admin fee (% p.a.)"}</span>
                     <input value={fiFee} onChange={(e) => setFiFee(e.target.value)} type="number" step="0.05" className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm" />
                   </label>
                 </div>
@@ -325,23 +358,51 @@ export default function CalculatorsPage() {
                 </button>
                 {fiMutation.error && <ErrorCard message={(fiMutation.error as Error).message} />}
                 {fiMutation.data && (
-                  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                    <div className="rounded-xl border border-border/60 bg-background/60 p-4">
-                      <p className="text-xs text-muted-foreground">Saldo Bruto</p>
-                      <p className="mt-1 text-lg font-bold tabular-nums">{fiMutation.data.grossFinalBalance} BRL</p>
+                  <div className="space-y-4">
+                    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                      <div className="rounded-xl border border-border/60 bg-background/60 p-4">
+                        <p className="text-xs text-muted-foreground">{isPt ? "Saldo Bruto" : "Gross Balance"}</p>
+                        <p className="mt-1 text-lg font-bold tabular-nums">
+                          {formatMoney(fiMutation.data.grossFinalBalance, fiMutation.data.currency, language)}
+                        </p>
+                      </div>
+                      <div className="rounded-xl border border-border/60 bg-background/60 p-4">
+                        <p className="text-xs text-muted-foreground">
+                          {isPt
+                            ? `IR Estimado (${formatPercent(fiMutation.data.appliedTaxRatePercent, language, 1)})`
+                            : `Estimated Tax (${formatPercent(fiMutation.data.appliedTaxRatePercent, language, 1)})`}
+                        </p>
+                        <p className="mt-1 text-lg font-bold tabular-nums text-amber-500">
+                          {formatMoney(fiMutation.data.estimatedTax, fiMutation.data.currency, language)}
+                        </p>
+                      </div>
+                      <div className="rounded-xl border border-primary/40 bg-primary/10 p-4">
+                        <p className="text-xs text-muted-foreground">{isPt ? "Saldo Líquido" : "Net Balance"}</p>
+                        <p className="mt-1 text-lg font-bold tabular-nums text-emerald-500">
+                          {formatMoney(fiMutation.data.netFinalBalance, fiMutation.data.currency, language)}
+                        </p>
+                      </div>
+                      <div className="rounded-xl border border-border/60 bg-background/60 p-4">
+                        <p className="text-xs text-muted-foreground">{isPt ? "Retorno Líquido" : "Net Return"}</p>
+                        <p className="mt-1 text-lg font-bold tabular-nums">
+                          {formatPercent(fiMutation.data.netReturnPercent, language, 2)}
+                        </p>
+                      </div>
                     </div>
-                    <div className="rounded-xl border border-border/60 bg-background/60 p-4">
-                      <p className="text-xs text-muted-foreground">IR Estimado ({fiMutation.data.appliedTaxRatePercent}%)</p>
-                      <p className="mt-1 text-lg font-bold tabular-nums text-amber-500">{fiMutation.data.estimatedTax} BRL</p>
-                    </div>
-                    <div className="rounded-xl border border-primary/40 bg-primary/10 p-4">
-                      <p className="text-xs text-muted-foreground">Saldo Líquido</p>
-                      <p className="mt-1 text-lg font-bold tabular-nums text-emerald-500">{fiMutation.data.netFinalBalance} BRL</p>
-                    </div>
-                    <div className="rounded-xl border border-border/60 bg-background/60 p-4">
-                      <p className="text-xs text-muted-foreground">Retorno Líquido</p>
-                      <p className="mt-1 text-lg font-bold tabular-nums">{fiMutation.data.netReturnPercent}%</p>
-                    </div>
+                    <SimulationElapsedChart
+                      title={
+                        isPt
+                          ? `Evolução Renda Fixa (${fiMutation.data.months} meses decorridos)`
+                          : `Fixed Income Evolution (${fiMutation.data.months} elapsed months)`
+                      }
+                      subtitle={
+                        isPt
+                          ? "IOF = 0% para prazos >= 30 dias (Decreto nº 6.306/2007). Tabela regressiva de IR conforme Lei nº 11.033/2004."
+                          : "IOF = 0% for terms >= 30 days. Regressive Brazilian income tax per Law 11.033/2004."
+                      }
+                      points={fiMutation.data.evolution}
+                      currency={fiMutation.data.currency}
+                    />
                   </div>
                 )}
               </>
@@ -351,15 +412,15 @@ export default function CalculatorsPage() {
               <>
                 <div className="grid gap-3 sm:grid-cols-3">
                   <label className="text-xs space-y-1">
-                    <span className="text-muted-foreground">Valor inicial (BRL)</span>
+                    <span className="text-muted-foreground">{isPt ? "Valor inicial (R$)" : "Initial amount (BRL)"}</span>
                     <input value={cmpPrincipal} onChange={(e) => setCmpPrincipal(e.target.value)} type="number" className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm" />
                   </label>
                   <label className="text-xs space-y-1">
-                    <span className="text-muted-foreground">Prazo (meses)</span>
+                    <span className="text-muted-foreground">{isPt ? "Prazo (meses)" : "Term (months)"}</span>
                     <input value={cmpMonths} onChange={(e) => setCmpMonths(Number(e.target.value))} type="number" className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm" />
                   </label>
                   <label className="text-xs space-y-1">
-                    <span className="text-muted-foreground">CDI base (% a.a.)</span>
+                    <span className="text-muted-foreground">{isPt ? "CDI base (% a.a.)" : "Base CDI (% p.a.)"}</span>
                     <input value={cmpCdiRate} onChange={(e) => setCmpCdiRate(e.target.value)} type="number" step="0.01" className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm" />
                   </label>
                 </div>
@@ -372,23 +433,25 @@ export default function CalculatorsPage() {
                     <table className="w-full text-left text-xs">
                       <thead className="border-b border-border/60 text-muted-foreground">
                         <tr>
-                          <th className="py-2 pr-4">Cenário</th>
-                          <th className="py-2 pr-4">Bruto</th>
-                          <th className="py-2 pr-4">IR</th>
-                          <th className="py-2 pr-4">Taxas</th>
-                          <th className="py-2 pr-4">Líquido</th>
-                          <th className="py-2">Retorno Líq.</th>
+                          <th className="py-2 pr-4">{isPt ? "Cenário" : "Scenario"}</th>
+                          <th className="py-2 pr-4">{isPt ? "Bruto" : "Gross"}</th>
+                          <th className="py-2 pr-4">{isPt ? "IR" : "Tax"}</th>
+                          <th className="py-2 pr-4">{isPt ? "Taxas" : "Fees"}</th>
+                          <th className="py-2 pr-4">{isPt ? "Líquido" : "Net"}</th>
+                          <th className="py-2">{isPt ? "Retorno Líq." : "Net Return"}</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-border/40">
                         {cmpMutation.data.scenarios.map((s) => (
                           <tr key={s.label} className={s.label === cmpMutation.data.bestNetScenarioLabel ? "bg-emerald-500/10" : ""}>
                             <td className="py-2.5 pr-4 font-semibold">{s.label}</td>
-                            <td className="py-2.5 pr-4 font-mono">{s.grossFinalBalance}</td>
-                            <td className="py-2.5 pr-4 font-mono">{s.estimatedTax}</td>
-                            <td className="py-2.5 pr-4 font-mono">{s.estimatedFees}</td>
-                            <td className="py-2.5 pr-4 font-mono font-bold text-emerald-500">{s.netFinalBalance}</td>
-                            <td className="py-2.5 font-mono">{s.netReturnPercent}%</td>
+                            <td className="py-2.5 pr-4 font-mono tabular-nums">{formatMoney(s.grossFinalBalance, s.currency, language)}</td>
+                            <td className="py-2.5 pr-4 font-mono tabular-nums">{formatMoney(s.estimatedTax, s.currency, language)}</td>
+                            <td className="py-2.5 pr-4 font-mono tabular-nums">{formatMoney(s.estimatedFees, s.currency, language)}</td>
+                            <td className="py-2.5 pr-4 font-mono tabular-nums font-bold text-emerald-500">
+                              {formatMoney(s.netFinalBalance, s.currency, language)}
+                            </td>
+                            <td className="py-2.5 font-mono tabular-nums">{formatPercent(s.netReturnPercent, language, 2)}</td>
                           </tr>
                         ))}
                       </tbody>
@@ -402,15 +465,15 @@ export default function CalculatorsPage() {
               <>
                 <div className="grid gap-3 sm:grid-cols-3">
                   <label className="text-xs space-y-1">
-                    <span className="text-muted-foreground">Valor original (BRL)</span>
+                    <span className="text-muted-foreground">{isPt ? "Valor original (R$)" : "Original amount (BRL)"}</span>
                     <input value={infAmount} onChange={(e) => setInfAmount(e.target.value)} type="number" className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm" />
                   </label>
                   <label className="text-xs space-y-1">
-                    <span className="text-muted-foreground">Data inicial</span>
+                    <span className="text-muted-foreground">{isPt ? "Data inicial" : "Start date"}</span>
                     <input value={infStart} onChange={(e) => setInfStart(e.target.value)} type="date" className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm" />
                   </label>
                   <label className="text-xs space-y-1">
-                    <span className="text-muted-foreground">Data final</span>
+                    <span className="text-muted-foreground">{isPt ? "Data final" : "End date"}</span>
                     <input value={infEnd} onChange={(e) => setInfEnd(e.target.value)} type="date" className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm" />
                   </label>
                 </div>
@@ -422,21 +485,35 @@ export default function CalculatorsPage() {
                   <div className="space-y-4">
                     <div className="grid gap-3 sm:grid-cols-3">
                       <div className="rounded-xl border border-primary/40 bg-primary/10 p-4">
-                        <p className="text-xs text-muted-foreground">Valor Corrigido (IPCA)</p>
-                        <p className="mt-1 text-xl font-bold tabular-nums">{infMutation.data.correctedAmount} BRL</p>
+                        <p className="text-xs text-muted-foreground">
+                          {isPt ? "Valor Corrigido (IPCA)" : "Inflation-Adjusted Value (IPCA)"}
+                        </p>
+                        <p className="mt-1 text-xl font-bold tabular-nums">
+                          {formatMoney(infMutation.data.correctedAmount, infMutation.data.currency, language)}
+                        </p>
                       </div>
                       <div className="rounded-xl border border-border/60 bg-background/60 p-4">
-                        <p className="text-xs text-muted-foreground">Inflação Acumulada ({infMutation.data.monthsCount} meses)</p>
-                        <p className="mt-1 text-xl font-bold tabular-nums">{infMutation.data.accumulatedInflationPercent}%</p>
+                        <p className="text-xs text-muted-foreground">
+                          {isPt
+                            ? `Inflação Acumulada (${infMutation.data.monthsCount} meses)`
+                            : `Accumulated Inflation (${infMutation.data.monthsCount} months)`}
+                        </p>
+                        <p className="mt-1 text-xl font-bold tabular-nums">
+                          {formatPercent(infMutation.data.accumulatedInflationPercent, language, 2)}
+                        </p>
                       </div>
                       <div className="rounded-xl border border-border/60 bg-background/60 p-4">
-                        <p className="text-xs text-muted-foreground">Poder de Compra Remanescente</p>
-                        <p className="mt-1 text-xl font-bold tabular-nums">{infMutation.data.purchasingPowerRemainingPercent}%</p>
+                        <p className="text-xs text-muted-foreground">
+                          {isPt ? "Poder de Compra Remanescente" : "Remaining Purchasing Power"}
+                        </p>
+                        <p className="mt-1 text-xl font-bold tabular-nums">
+                          {formatPercent(infMutation.data.purchasingPowerRemainingPercent, language, 2)}
+                        </p>
                       </div>
                     </div>
                     <FinancialSeriesChart
                       title={
-                        language === "pt-BR"
+                        isPt
                           ? `Correção Monetária via IPCA Oficial (${infMutation.data.sourceProvider})`
                           : `Monetary Correction via Official IPCA (${infMutation.data.sourceProvider})`
                       }
@@ -455,11 +532,15 @@ export default function CalculatorsPage() {
               <>
                 <div className="grid gap-3 sm:grid-cols-2">
                   <label className="text-xs space-y-1">
-                    <span className="text-muted-foreground">Rentabilidade Nominal (%)</span>
+                    <span className="text-muted-foreground">
+                      {isPt ? "Rentabilidade Nominal (%)" : "Nominal Return (%)"}
+                    </span>
                     <input value={rrNominal} onChange={(e) => setRrNominal(e.target.value)} type="number" step="0.01" className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm" />
                   </label>
                   <label className="text-xs space-y-1">
-                    <span className="text-muted-foreground">Inflação do Período (%)</span>
+                    <span className="text-muted-foreground">
+                      {isPt ? "Inflação do Período (%)" : "Period Inflation (%)"}
+                    </span>
                     <input value={rrInflation} onChange={(e) => setRrInflation(e.target.value)} type="number" step="0.01" className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm" />
                   </label>
                 </div>
@@ -469,9 +550,11 @@ export default function CalculatorsPage() {
                 {rrMutation.error && <ErrorCard message={(rrMutation.error as Error).message} />}
                 {rrMutation.data && (
                   <div className="rounded-xl border border-primary/40 bg-primary/10 p-5">
-                    <p className="text-xs text-muted-foreground">Rentabilidade Real (Relação de Fisher)</p>
+                    <p className="text-xs text-muted-foreground">
+                      {isPt ? "Rentabilidade Real (Equação de Fisher)" : "Real Return (Fisher Equation)"}
+                    </p>
                     <p className="mt-1 text-3xl font-bold tabular-nums text-emerald-500">
-                      {rrMutation.data.realReturnPercent}%
+                      {formatPercent(rrMutation.data.realReturnPercent, language, 2)}
                     </p>
                     <p className="mt-2 font-mono text-xs text-muted-foreground">{rrMutation.data.formula}</p>
                   </div>
@@ -483,28 +566,33 @@ export default function CalculatorsPage() {
               <>
                 <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
                   <label className="text-xs space-y-1">
-                    <span className="text-muted-foreground">Valor estrangeiro</span>
+                    <span className="text-muted-foreground">{isPt ? "Valor estrangeiro" : "Foreign amount"}</span>
                     <input value={ipAmount} onChange={(e) => setIpAmount(e.target.value)} type="number" step="0.01" className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm" />
                   </label>
                   <label className="text-xs space-y-1">
-                    <span className="text-muted-foreground">Moeda</span>
+                    <span className="text-muted-foreground">{isPt ? "Moeda" : "Currency"}</span>
                     <select value={ipCurrency} onChange={(e) => setIpCurrency(e.target.value)} className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm">
                       {["USD", "EUR", "GBP", "CAD", "CHF"].map((c) => <option key={c} value={c}>{c}</option>)}
                     </select>
                   </label>
                   <label className="text-xs space-y-1">
-                    <span className="text-muted-foreground">Spread (%)</span>
+                    <span className="text-muted-foreground">{isPt ? "Spread bancário (%)" : "Bank spread (%)"}</span>
                     <input value={ipSpread} onChange={(e) => setIpSpread(e.target.value)} type="number" step="0.1" className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm" />
                   </label>
                   <label className="text-xs space-y-1">
-                    <span className="text-muted-foreground">Tarifa fixa (BRL)</span>
+                    <span className="text-muted-foreground">{isPt ? "Tarifa fixa (R$)" : "Fixed fee (BRL)"}</span>
                     <input value={ipFee} onChange={(e) => setIpFee(e.target.value)} type="number" step="0.01" className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm" />
                   </label>
                   <label className="text-xs space-y-1">
-                    <span className="text-muted-foreground">Tributo / IOF (%)</span>
+                    <span className="text-muted-foreground">{isPt ? "Tributo / IOF (%)" : "Tax / IOF (%)"}</span>
                     <input value={ipTax} onChange={(e) => setIpTax(e.target.value)} type="number" step="0.01" className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm" />
                   </label>
                 </div>
+                <p className="text-[11px] text-muted-foreground">
+                  {isPt
+                    ? "Referência legal vigente: IOF de 3,5% sobre compras internacionais em cartão (Decreto nº 12.499/2025, alterando o Decreto nº 6.306/2007). Parâmetro editável."
+                    : "Current Brazil statutory reference: 3.5% IOF on international card purchases (Decree 12.499/2025). Editable parameter."}
+                </p>
                 <button type="button" onClick={() => ipMutation.mutate()} className="rounded-xl bg-primary px-5 py-2 text-xs font-semibold text-primary-foreground hover:opacity-90">
                   {t.calculators.calculate}
                 </button>
@@ -512,20 +600,40 @@ export default function CalculatorsPage() {
                 {ipMutation.data && (
                   <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                     <div className="rounded-xl border border-border/60 bg-background/60 p-4">
-                      <p className="text-xs text-muted-foreground">Conversão Base (taxa {ipMutation.data.baseExchangeRate})</p>
-                      <p className="mt-1 text-lg font-bold tabular-nums">{ipMutation.data.baseConvertedAmount} BRL</p>
+                      <p className="text-xs text-muted-foreground">
+                        {isPt
+                          ? `Conversão Base (taxa ${formatNumber(ipMutation.data.baseExchangeRate, language, 4, 4)})`
+                          : `Base Conversion (rate ${formatNumber(ipMutation.data.baseExchangeRate, language, 4, 4)})`}
+                      </p>
+                      <p className="mt-1 text-lg font-bold tabular-nums">
+                        {formatMoney(ipMutation.data.baseConvertedAmount, ipMutation.data.targetCurrency, language)}
+                      </p>
                     </div>
                     <div className="rounded-xl border border-border/60 bg-background/60 p-4">
-                      <p className="text-xs text-muted-foreground">Custo de Spread</p>
-                      <p className="mt-1 text-lg font-bold tabular-nums">{ipMutation.data.spreadCost} BRL</p>
+                      <p className="text-xs text-muted-foreground">{isPt ? "Custo de Spread" : "Spread Cost"}</p>
+                      <p className="mt-1 text-lg font-bold tabular-nums">
+                        {formatMoney(ipMutation.data.spreadCost, ipMutation.data.targetCurrency, language)}
+                      </p>
                     </div>
                     <div className="rounded-xl border border-border/60 bg-background/60 p-4">
-                      <p className="text-xs text-muted-foreground">Tributo ({ipMutation.data.taxPercent}%)</p>
-                      <p className="mt-1 text-lg font-bold tabular-nums">{ipMutation.data.taxCost} BRL</p>
+                      <p className="text-xs text-muted-foreground">
+                        {isPt
+                          ? `Tributo / IOF (${formatPercent(ipMutation.data.taxPercent, language, 2)})`
+                          : `Tax / IOF (${formatPercent(ipMutation.data.taxPercent, language, 2)})`}
+                      </p>
+                      <p className="mt-1 text-lg font-bold tabular-nums">
+                        {formatMoney(ipMutation.data.taxCost, ipMutation.data.targetCurrency, language)}
+                      </p>
                     </div>
                     <div className="rounded-xl border border-primary/40 bg-primary/10 p-4">
-                      <p className="text-xs text-muted-foreground">Custo Total (CET {ipMutation.data.allInEffectiveRate})</p>
-                      <p className="mt-1 text-lg font-bold tabular-nums">{ipMutation.data.totalCost} BRL</p>
+                      <p className="text-xs text-muted-foreground">
+                        {isPt
+                          ? `Custo Total (CET ${formatNumber(ipMutation.data.allInEffectiveRate, language, 4, 4)})`
+                          : `Total Cost (All-in ${formatNumber(ipMutation.data.allInEffectiveRate, language, 4, 4)})`}
+                      </p>
+                      <p className="mt-1 text-lg font-bold tabular-nums">
+                        {formatMoney(ipMutation.data.totalCost, ipMutation.data.targetCurrency, language)}
+                      </p>
                     </div>
                   </div>
                 )}
