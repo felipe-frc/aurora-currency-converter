@@ -68,6 +68,15 @@ try {
         }
     }
 
+    # Verify TCP password authentication against existing PostgreSQL container bridge IP (not loopback trust)
+    $pgIp = docker inspect aurora-fx-postgres-1 --format "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}" 2>$null
+    if ($pgIp) {
+        $authCheck = docker exec -e "PGPASSWORD=$($env:AURORA_DB_PASSWORD)" aurora-fx-postgres-1 psql -h $pgIp -U aurora -d aurora_fx -tAc "SELECT 1;" 2>$null
+        if (-not $authCheck -or $authCheck.Trim() -ne "1") {
+            throw "PostgreSQL TCP authentication failed for user 'aurora' against existing volume aurora_postgres_data. Supply the original AURORA_DB_PASSWORD matching the initialized volume (do not recreate the database)."
+        }
+    }
+
     $cg = Read-ValidatedDpapiSecret "CoinGecko"
     if ($cg) { $env:AURORA_COINGECKO_ENABLED = "true"; $env:AURORA_COINGECKO_API_KEY = $cg } else { $env:AURORA_COINGECKO_ENABLED = "false" }
 

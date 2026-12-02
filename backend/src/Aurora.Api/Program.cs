@@ -18,6 +18,36 @@ using StackExchange.Redis;
 
 var builder = WebApplication.CreateBuilder(args);
 
+if (args.Contains("--migrate-only", StringComparer.OrdinalIgnoreCase))
+{
+    var migrationConn = builder.Configuration.GetConnectionString("AuroraDb");
+    if (string.IsNullOrWhiteSpace(migrationConn))
+    {
+        Console.Error.WriteLine("ConnectionStrings:AuroraDb is required for --migrate-only.");
+        Environment.ExitCode = 1;
+        return;
+    }
+
+    try
+    {
+        var dbOptions = new DbContextOptionsBuilder<AuroraDbContext>()
+            .UseNpgsql(migrationConn, npgsql =>
+                npgsql.MigrationsAssembly(typeof(AuroraDbContext).Assembly.FullName))
+            .Options;
+
+        await using var db = new AuroraDbContext(dbOptions);
+        await db.Database.MigrateAsync();
+        Console.WriteLine("AuroraDb migrations applied successfully.");
+        return;
+    }
+    catch (Exception ex)
+    {
+        Console.Error.WriteLine($"AuroraDb migration failed: {ex.GetType().Name}: {ex.Message}");
+        Environment.ExitCode = 1;
+        return;
+    }
+}
+
 builder.WebHost.ConfigureKestrel(kestrel =>
 {
     kestrel.AddServerHeader = false;
@@ -102,14 +132,6 @@ builder.Services.AddOpenTelemetry()
 builder.Services.AddAuroraInfrastructure(builder.Configuration);
 
 var app = builder.Build();
-
-if (args.Contains("--migrate-only", StringComparer.OrdinalIgnoreCase))
-{
-    await using var scope = app.Services.CreateAsyncScope();
-    var db = scope.ServiceProvider.GetRequiredService<AuroraDbContext>();
-    await db.Database.MigrateAsync();
-    return;
-}
 
 app.UseMiddleware<CorrelationAndSecurityMiddleware>();
 app.UseExceptionHandler();
