@@ -1,0 +1,396 @@
+using System.Data;
+using Aurora.Application.Abstractions;
+using Aurora.Domain.Assets;
+using Aurora.Domain.MarketData;
+using Aurora.Domain.ValueObjects;
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
+
+namespace Aurora.Infrastructure.Persistence;
+
+public sealed class EfFinancialDataStore : IFinancialDataStore
+{
+    private readonly AuroraDbContext _db;
+
+    public EfFinancialDataStore(AuroraDbContext db)
+    {
+        _db = db;
+    }
+
+    public async Task<IReadOnlyList<CurrencyMetadata>> GetActiveCurrenciesAsync(CancellationToken cancellationToken)
+    {
+        var rows = await _db.Currencies
+            .AsNoTracking()
+            .Where(c => c.IsActive && c.IsFeatured)
+            .OrderBy(c => c.Code)
+            .ToListAsync(cancellationToken);
+
+        if (rows.Count == 0)
+        {
+            return Iso4217Catalog.Featured.ToArray();
+        }
+
+        return rows
+            .Select(c => new CurrencyMetadata(
+                new CurrencyCode(c.Code),
+                c.NumericCode,
+                c.MinorUnits,
+                c.NamePtBr,
+                c.NameEnUs,
+                c.IsFeatured))
+            .ToArray();
+    }
+
+    public async Task<IReadOnlyList<ExchangeRate>> GetLatestRatesForBaseAsync(
+        CurrencyCode baseCurrency,
+        IReadOnlyCollection<CurrencyCode>? quoteCurrencies,
+        CancellationToken cancellationToken)
+    {
+        var baseCode = baseCurrency.Value;
+        var query = _db.ExchangeRates
+            .AsNoTracking()
+            .Where(r => r.BaseCurrency == baseCode);
+
+        if (quoteCurrencies is { Count: > 0 })
+        {
+            var targets = quoteCurrencies.Select(q => q.Value).ToArray();
+            query = query.Where(r => targets.Contains(r.QuoteCurrency));
+        }
+
+        // Fetch most recent entries bounded to recent window and select latest per quote currency
+        var candidates = await query
+            .OrderByDescending(r => r.ReferenceTimestamp)
+            .ThenByDescending(r => r.IngestedAtUtc)
+            .Take(200)
+            .ToListAsync(cancellationToken);
+
+        return candidates
+            .GroupBy(r => r.QuoteCurrency, StringComparer.Ordinal)
+            .Select(g => MapExchangeRate(g.First()))
+            .ToArray();
+    }
+
+    public async Task<ExchangeRate?> GetLatestPairRateAsync(
+        CurrencyPair pair,
+        CancellationToken cancellationToken)
+    {
+        var entity = await _db.ExchangeRates
+            .AsNoTracking()
+            .Where(r => r.BaseCurrency == pair.Base.Value && r.QuoteCurrency == pair.Quote.Value)
+            .OrderByDescending(r => r.ReferenceTimestamp)
+            .ThenByDescending(r => r.IngestedAtUtc)
+            .FirstOrDefaultAsync(cancellationToken);
+
+        return entity is null ? null : MapExchangeRate(entity);
+    }
+
+    public async Task<(IReadOnlyList<ExchangeRate> Items, int TotalCount)> GetHistoricalRatesPageAsync(
+        CurrencyPair pair,
+        DateOnly fromDate,
+        DateOnly toDate,
+        int page,
+        int pageSize,
+        CancellationToken cancellationToken)
+    {
+        var fromUtc = new DateTimeOffset(fromDate.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+        var toUtc = new DateTimeOffset(toDate.ToDateTime(TimeOnly.MaxValue), TimeSpan.Zero);
+
+        var baseQuery = _db.ExchangeRates
+            .AsNoTracking()
+            .Where(r =>
+                r.BaseCurrency == pair.Base.Value &&
+                r.QuoteCurrency == pair.Quote.Value &&
+                r.ReferenceTimestamp >= fromUtc &&
+                r.ReferenceTimestamp <= toUtc);
+
+        var totalCount = await baseQuery.CountAsync(cancellationToken);
+        if (totalCount == 0)
+        {
+            return ([], 0);
+        }
+
+        var items = await baseQuery
+            .OrderBy(r => r.ReferenceTimestamp)
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
+            .ToListAsync(cancellationToken);
+
+        return (items.Select(MapExchangeRate).ToArray(), totalCount);
+    }
+
+    public async Task<int> UpsertExchangeRatesAsync(
+        IReadOnlyCollection<ExchangeRate> rates,
+        CancellationToken cancellationToken)
+    {
+        if (rates.Count == 0)
+        {
+            return 0;
+        }
+
+        var deduplicated = rates
+            .Where(r => Iso4217Catalog.IsSupported(r.Pair.Base) && Iso4217Catalog.IsSupported(r.Pair.Quote))
+            .GroupBy(r => (r.Pair.Base.Value, r.Pair.Quote.Value, r.ReferenceTimestamp, r.Provider))
+            .Select(g => g.Last())
+            .ToArray();
+
+        if (deduplicated.Length == 0)
+        {
+            return 0;
+        }
+
+        var minRef = deduplicated.Min(r => r.ReferenceTimestamp);
+        var maxRef = deduplicated.Max(r => r.ReferenceTimestamp);
+        var bases = deduplicated.Select(r => r.Pair.Base.Value).Distinct().ToArray();
+        var quotes = deduplicated.Select(r => r.Pair.Quote.Value).Distinct().ToArray();
+
+        var existing = await _db.ExchangeRates
+            .Where(e =>
+                bases.Contains(e.BaseCurrency) &&
+                quotes.Contains(e.QuoteCurrency) &&
+                e.ReferenceTimestamp >= minRef &&
+                e.ReferenceTimestamp <= maxRef)
+            .ToListAsync(cancellationToken);
+
+        var existingMap = existing.ToDictionary(
+            e => (e.BaseCurrency, e.QuoteCurrency, e.ReferenceTimestamp, e.Provider));
+
+        var upserted = 0;
+        foreach (var rate in deduplicated)
+        {
+            var key = (rate.Pair.Base.Value, rate.Pair.Quote.Value, rate.ReferenceTimestamp, rate.Provider);
+            if (existingMap.TryGetValue(key, out var tracked))
+            {
+                tracked.Rate = rate.Rate;
+                tracked.IngestedAtUtc = rate.IngestedAtUtc;
+                tracked.Granularity = rate.Granularity.ToString();
+            }
+            else
+            {
+                _db.ExchangeRates.Add(new ExchangeRateEntity
+                {
+                    BaseCurrency = rate.Pair.Base.Value,
+                    QuoteCurrency = rate.Pair.Quote.Value,
+                    Rate = rate.Rate,
+                    ReferenceTimestamp = rate.ReferenceTimestamp,
+                    IngestedAtUtc = rate.IngestedAtUtc,
+                    Granularity = rate.Granularity.ToString(),
+                    Provider = rate.Provider,
+                });
+            }
+
+            upserted++;
+        }
+
+        await _db.SaveChangesAsync(cancellationToken);
+        return upserted;
+    }
+
+    public async Task<IReadOnlyList<EconomicIndicatorObservation>> GetLatestEconomicIndicatorsAsync(
+        CancellationToken cancellationToken)
+    {
+        var codes = await _db.EconomicIndicators
+            .AsNoTracking()
+            .Select(e => e.IndicatorCode)
+            .Distinct()
+            .OrderBy(c => c)
+            .ToListAsync(cancellationToken);
+
+        var results = new List<EconomicIndicatorObservation>(codes.Count);
+        foreach (var code in codes)
+        {
+            var latest = await _db.EconomicIndicators
+                .AsNoTracking()
+                .Where(e => e.IndicatorCode == code)
+                .OrderByDescending(e => e.ReferenceDate)
+                .FirstOrDefaultAsync(cancellationToken);
+
+            if (latest is not null)
+            {
+                results.Add(MapEconomicObservation(latest));
+            }
+        }
+
+        return results;
+    }
+
+    public async Task<(IReadOnlyList<EconomicIndicatorObservation> Items, int TotalCount)> GetEconomicHistoryPageAsync(
+        string indicatorCode,
+        DateOnly fromDate,
+        DateOnly toDate,
+        int page,
+        int pageSize,
+        CancellationToken cancellationToken)
+    {
+        var baseQuery = _db.EconomicIndicators
+            .AsNoTracking()
+            .Where(e =>
+                e.IndicatorCode == indicatorCode &&
+                e.ReferenceDate >= fromDate &&
+                e.ReferenceDate <= toDate);
+
+        var totalCount = await baseQuery.CountAsync(cancellationToken);
+        if (totalCount == 0)
+        {
+            return ([], 0);
+        }
+
+        var items = await baseQuery
+            .OrderBy(e => e.ReferenceDate)
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
+            .ToListAsync(cancellationToken);
+
+        return (items.Select(MapEconomicObservation).ToArray(), totalCount);
+    }
+
+    public async Task<int> UpsertEconomicObservationsAsync(
+        IReadOnlyCollection<EconomicIndicatorObservation> observations,
+        CancellationToken cancellationToken)
+    {
+        if (observations.Count == 0)
+        {
+            return 0;
+        }
+
+        var deduplicated = observations
+            .GroupBy(o => (o.IndicatorCode, o.ReferenceDate, o.Provider))
+            .Select(g => g.Last())
+            .ToArray();
+
+        var minDate = deduplicated.Min(o => o.ReferenceDate);
+        var maxDate = deduplicated.Max(o => o.ReferenceDate);
+        var codes = deduplicated.Select(o => o.IndicatorCode).Distinct().ToArray();
+
+        var existing = await _db.EconomicIndicators
+            .Where(e =>
+                codes.Contains(e.IndicatorCode) &&
+                e.ReferenceDate >= minDate &&
+                e.ReferenceDate <= maxDate)
+            .ToListAsync(cancellationToken);
+
+        var existingMap = existing.ToDictionary(e => (e.IndicatorCode, e.ReferenceDate, e.Provider));
+
+        var upserted = 0;
+        foreach (var obs in deduplicated)
+        {
+            var key = (obs.IndicatorCode, obs.ReferenceDate, obs.Provider);
+            if (existingMap.TryGetValue(key, out var tracked))
+            {
+                tracked.Value = obs.Value;
+                tracked.IngestedAtUtc = obs.IngestedAtUtc;
+            }
+            else
+            {
+                _db.EconomicIndicators.Add(new EconomicIndicatorEntity
+                {
+                    IndicatorCode = obs.IndicatorCode,
+                    SourceSeriesCode = obs.SourceSeriesCode,
+                    CountryCode = obs.CountryCode,
+                    NamePtBr = obs.NamePtBr,
+                    NameEnUs = obs.NameEnUs,
+                    Unit = obs.Unit,
+                    Frequency = obs.Frequency.ToString(),
+                    TimeZoneId = obs.TimeZoneId,
+                    Value = obs.Value,
+                    ReferenceDate = obs.ReferenceDate,
+                    IngestedAtUtc = obs.IngestedAtUtc,
+                    Provider = obs.Provider,
+                    Attribution = obs.Attribution,
+                });
+            }
+
+            upserted++;
+        }
+
+        await _db.SaveChangesAsync(cancellationToken);
+        return upserted;
+    }
+
+    public async Task<bool> TryExecuteWithIngestionLeaseAsync(
+        string jobKey,
+        string providerSlug,
+        Func<CancellationToken, Task<int>> ingestionWork,
+        CancellationToken cancellationToken)
+    {
+        await using var tx = await _db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken);
+
+        var lockAcquired = await _db.Database
+            .SqlQueryRaw<bool>("SELECT pg_try_advisory_xact_lock(hashtext({0})) AS \"Value\"", jobKey)
+            .SingleAsync(cancellationToken);
+
+        if (!lockAcquired)
+        {
+            await tx.RollbackAsync(cancellationToken);
+            return false;
+        }
+
+        var run = new IngestionRunEntity
+        {
+            Id = Guid.NewGuid(),
+            JobKey = jobKey,
+            ProviderSlug = providerSlug,
+            StartedAtUtc = DateTimeOffset.UtcNow,
+            Status = "Running",
+        };
+        _db.IngestionRuns.Add(run);
+        await _db.SaveChangesAsync(cancellationToken);
+
+        try
+        {
+            var count = await ingestionWork(cancellationToken);
+            run.Status = "Succeeded";
+            run.RecordsUpserted = count;
+            run.CompletedAtUtc = DateTimeOffset.UtcNow;
+            await _db.SaveChangesAsync(cancellationToken);
+            await tx.CommitAsync(cancellationToken);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            run.Status = "Failed";
+            run.ErrorCode = ex is ExternalProviderException pex ? pex.ErrorCode.ToString() : "UnhandledError";
+            run.CompletedAtUtc = DateTimeOffset.UtcNow;
+            await _db.SaveChangesAsync(CancellationToken.None);
+            await tx.CommitAsync(CancellationToken.None);
+            throw;
+        }
+    }
+
+    private static ExchangeRate MapExchangeRate(ExchangeRateEntity entity)
+    {
+        var granularity = Enum.TryParse<DataGranularity>(entity.Granularity, true, out var parsed)
+            ? parsed
+            : DataGranularity.Daily;
+
+        return new ExchangeRate(
+            new CurrencyPair(new CurrencyCode(entity.BaseCurrency), new CurrencyCode(entity.QuoteCurrency)),
+            entity.Rate,
+            entity.ReferenceTimestamp,
+            entity.IngestedAtUtc,
+            entity.Provider,
+            granularity,
+            ValidityState.Valid);
+    }
+
+    private static EconomicIndicatorObservation MapEconomicObservation(EconomicIndicatorEntity entity)
+    {
+        var frequency = Enum.TryParse<DataGranularity>(entity.Frequency, true, out var parsed)
+            ? parsed
+            : DataGranularity.Daily;
+
+        return new EconomicIndicatorObservation(
+            entity.IndicatorCode,
+            entity.SourceSeriesCode,
+            entity.CountryCode,
+            entity.NamePtBr,
+            entity.NameEnUs,
+            entity.Unit,
+            frequency,
+            entity.TimeZoneId,
+            entity.Value,
+            entity.ReferenceDate,
+            entity.IngestedAtUtc,
+            entity.Provider,
+            entity.Attribution);
+    }
+}
