@@ -44,6 +44,8 @@ describe("platformApi HTTP client", () => {
       if (url.includes("/calendar/events")) return ok({ items: [] });
       if (url.includes("/markets/")) return ok({ category: "crypto", isAvailable: false, items: [] });
       if (url.includes("/assets/search")) return ok({ items: [] });
+      if (url.includes("/fundamentals/br")) return ok({ items: [] });
+      if (url.includes("/fundamentals/us/")) return ok({ symbol: "AAPL", metrics: [] });
       return ok({ ok: true });
     });
     vi.stubGlobal("fetch", fetchMock);
@@ -63,6 +65,8 @@ describe("platformApi HTTP client", () => {
     await mod.platformApi.getCalendarEvents("2026-01-01", "2026-02-01", "BR", "Inflation");
     await mod.platformApi.getMarketCategory("crypto");
     await mod.platformApi.searchAssets("USD", "FX", 10);
+    await mod.platformApi.getUsFundamentals("AAPL");
+    await mod.platformApi.searchBrCompanies("PETROBRAS", 10);
     await mod.platformApi.calculateCompoundInterest({
       initialPrincipal: "1000",
       monthlyContribution: "100",
@@ -103,7 +107,7 @@ describe("platformApi HTTP client", () => {
       taxPercent: "3.38",
     });
 
-    expect(fetchMock).toHaveBeenCalledTimes(17);
+    expect(fetchMock).toHaveBeenCalledTimes(19);
   });
 
   it("maps RFC 9457 ProblemDetails errors and network errors cleanly", async () => {

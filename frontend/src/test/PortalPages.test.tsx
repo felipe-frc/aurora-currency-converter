@@ -25,6 +25,7 @@ import FavoritesPage from "@/pages/FavoritesPage";
 import FxStudioPage from "@/pages/FxStudioPage";
 import MarketsPage from "@/pages/MarketsPage";
 import OverviewPage from "@/pages/OverviewPage";
+import SourcesPage from "@/pages/SourcesPage";
 
 function renderWithProviders(ui: React.ReactNode, path = "/") {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -112,6 +113,7 @@ describe("Portal components and pages", () => {
         <CalculatorsPage />
         <MarketsPage />
         <FavoritesPage />
+        <SourcesPage />
       </PortalLayout>
     );
 
@@ -123,6 +125,7 @@ describe("Portal components and pages", () => {
     expect(screen.getByText("Calculadoras e Simuladores Financeiros")).toBeInTheDocument();
     expect(screen.getByText("Mercados e Ativos")).toBeInTheDocument();
     expect(screen.getByText("Meus Favoritos Locais")).toBeInTheDocument();
+    expect(screen.getByText("Fontes de Dados, Licenças e Metodologia")).toBeInTheDocument();
   });
 
   it("handles PortalLayout mobile toggle, search input, and FavoritesPage items", async () => {

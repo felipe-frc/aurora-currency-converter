@@ -18,13 +18,7 @@ import type {
   SearchableAsset,
 } from "@/types/platform";
 
-const env = import.meta as ImportMeta & {
-  env?: {
-    VITE_PLATFORM_API_URL?: string;
-  };
-};
-
-const RAW_BASE_URL = (env.env?.VITE_PLATFORM_API_URL || "").trim().replace(/\/$/, "");
+const RAW_BASE_URL = (import.meta.env.VITE_PLATFORM_API_URL || "").trim().replace(/\/$/, "");
 const DEFAULT_TIMEOUT_MS = 12_000;
 
 export class PlatformApiError extends Error {
@@ -288,6 +282,43 @@ export const platformApi = {
     return requestJson<{ items: SearchableAsset[] }>(`/api/v1/assets/search?${params.toString()}`, { signal }).then(
       (r) => r.items
     );
+  },
+
+  getUsFundamentals: (symbol: string, signal?: AbortSignal) =>
+    requestJson<{
+      symbol: string;
+      cik: string;
+      entityName: string;
+      fetchedAtUtc: string;
+      provider: string;
+      attribution: string;
+      sourceUrl: string;
+      metrics: Array<{
+        tag: string;
+        labelPtBr: string;
+        labelEnUs: string;
+        unit: string;
+        value: number;
+        endDate: string;
+        fiscalPeriod: string;
+        form: string;
+      }>;
+    }>(`/api/v1/fundamentals/us/${encodeURIComponent(symbol)}`, { signal }),
+
+  searchBrCompanies: (q = "", limit = 20, signal?: AbortSignal) => {
+    const params = new URLSearchParams({ q, limit: String(limit) });
+    return requestJson<{
+      items: Array<{
+        cvmCode: string;
+        cnpj: string;
+        legalName: string;
+        sector: string;
+        status: string;
+        registrationCategory: string;
+        sourceUrl: string;
+        attribution: string;
+      }>;
+    }>(`/api/v1/fundamentals/br?${params.toString()}`, { signal }).then((r) => r.items);
   },
 
   calculateCompoundInterest: (payload: {

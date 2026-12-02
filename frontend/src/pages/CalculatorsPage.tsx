@@ -248,12 +248,21 @@ export default function CalculatorsPage() {
                       </div>
                     </div>
                     <FinancialSeriesChart
-                      title="Evolução Patrimonial Simulada"
+                      title={
+                        language === "pt-BR"
+                          ? `Evolução Patrimonial Simulada (${ciMutation.data.months} meses decorridos)`
+                          : `Simulated Balance Evolution (${ciMutation.data.months} elapsed months)`
+                      }
                       points={ciMutation.data.evolution.map((p) => ({
                         time: monthToIso(p.month),
                         value: Number(p.balance),
                       }))}
-                      unit={ciMutation.data.methodologyNote}
+                      unit={
+                        language === "pt-BR"
+                          ? "Projeção determinística com capitalização mensal e aportes no fim do período (eixo em meses decorridos)."
+                          : ciMutation.data.methodologyNote
+                      }
+                      disableSma
                     />
                   </div>
                 )}
@@ -426,11 +435,16 @@ export default function CalculatorsPage() {
                       </div>
                     </div>
                     <FinancialSeriesChart
-                      title={`Correção Monetária via IPCA Oficial (${infMutation.data.sourceProvider})`}
+                      title={
+                        language === "pt-BR"
+                          ? `Correção Monetária via IPCA Oficial (${infMutation.data.sourceProvider})`
+                          : `Monetary Correction via Official IPCA (${infMutation.data.sourceProvider})`
+                      }
                       points={infMutation.data.series.map((p) => ({
                         time: p.referenceDate,
                         value: Number(p.correctedAmount),
                       }))}
+                      disableSma
                     />
                   </div>
                 )}

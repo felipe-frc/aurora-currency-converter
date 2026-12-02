@@ -16,6 +16,7 @@ import FxStudioPage from "@/pages/FxStudioPage";
 import MarketsPage from "@/pages/MarketsPage";
 import NotFound from "@/pages/NotFound";
 import OverviewPage from "@/pages/OverviewPage";
+import SourcesPage from "@/pages/SourcesPage";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -40,6 +41,7 @@ function Router() {
         <Route path="/markets" component={MarketsPage} />
         <Route path="/markets/:category" component={MarketsPage} />
         <Route path="/favorites" component={FavoritesPage} />
+        <Route path="/sources" component={SourcesPage} />
         <Route path="/404" component={NotFound} />
         <Route component={NotFound} />
       </Switch>

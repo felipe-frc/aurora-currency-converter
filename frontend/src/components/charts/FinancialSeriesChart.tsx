@@ -20,6 +20,7 @@ interface FinancialSeriesChartProps {
   unit?: string;
   height?: number;
   smaWindow?: number;
+  disableSma?: boolean;
 }
 
 export function FinancialSeriesChart({
@@ -29,6 +30,7 @@ export function FinancialSeriesChart({
   unit,
   height = 280,
   smaWindow = 7,
+  disableSma = false,
 }: FinancialSeriesChartProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const { theme } = useTheme();
@@ -133,7 +135,7 @@ export function FinancialSeriesChart({
           <h3 className="text-sm font-semibold text-foreground">{title}</h3>
           {unit && <p className="text-xs text-muted-foreground">{unit}</p>}
         </div>
-        {!ohlcBars && sortedPoints.length >= smaWindow && (
+        {!disableSma && !ohlcBars && sortedPoints.length >= smaWindow && (
           <button
             type="button"
             onClick={() => setShowSma((prev) => !prev)}

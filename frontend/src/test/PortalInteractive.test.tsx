@@ -15,6 +15,7 @@ import FavoritesPage from "@/pages/FavoritesPage";
 import FxStudioPage from "@/pages/FxStudioPage";
 import MarketsPage from "@/pages/MarketsPage";
 import OverviewPage from "@/pages/OverviewPage";
+import SourcesPage from "@/pages/SourcesPage";
 
 function wrap(ui: React.ReactNode, path = "/") {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -174,6 +175,39 @@ describe("Portal interactive backend-connected flows", () => {
         rateLimitSummary: "Cache 6h",
       },
     ]);
+    vi.spyOn(platformApiModule.platformApi, "searchBrCompanies").mockResolvedValue([
+      {
+        cvmCode: "9512",
+        cnpj: "33.000.167/0001-01",
+        legalName: "PETROLEO BRASILEIRO S.A. PETROBRAS",
+        sector: "Petróleo, Gás e Biocombustíveis",
+        status: "ATIVO",
+        registrationCategory: "Categoria A",
+        sourceUrl: "https://www.rad.cvm.gov.br",
+        attribution: "CVM",
+      },
+    ]);
+    vi.spyOn(platformApiModule.platformApi, "getUsFundamentals").mockResolvedValue({
+      symbol: "AAPL",
+      cik: "0000320193",
+      entityName: "Apple Inc.",
+      fetchedAtUtc: "2026-10-01T12:00:00Z",
+      provider: "SEC EDGAR",
+      attribution: "SEC EDGAR",
+      sourceUrl: "https://www.sec.gov/edgar/browse/?CIK=0000320193",
+      metrics: [
+        {
+          tag: "Revenues",
+          labelPtBr: "Receita Total",
+          labelEnUs: "Total Revenue",
+          unit: "USD",
+          value: 391000000000,
+          endDate: "2025-09-27",
+          fiscalPeriod: "FY",
+          form: "10-K",
+        },
+      ],
+    });
     vi.spyOn(platformApiModule.platformApi, "getMarketCategory").mockResolvedValue({
       category: "br-equities",
       isAvailable: false,
@@ -231,12 +265,21 @@ describe("Portal interactive backend-connected flows", () => {
 
     const r6 = wrap(<MarketsPage />, "/markets/br-equities");
     expect(await screen.findByText(/Licença comercial necessária/i)).toBeInTheDocument();
+    expect(await screen.findByText(/PETROLEO BRASILEIRO/i)).toBeInTheDocument();
     r6.unmount();
+
+    const r6b = wrap(<MarketsPage />, "/markets/global-equities");
+    expect(await screen.findByText(/Apple Inc\./i)).toBeInTheDocument();
+    r6b.unmount();
 
     const r7 = wrap(<FavoritesPage />);
     expect(screen.getByText(/Meus Favoritos Locais/i)).toBeInTheDocument();
     r7.unmount();
-  }, 15_000);
+
+    const r8 = wrap(<SourcesPage />, "/sources");
+    expect(await screen.findByText("BCB/SGS")).toBeInTheDocument();
+    r8.unmount();
+  }, 20_000);
 
   it("executes all 6 financial calculators via backend contracts", async () => {
     const user = userEvent.setup();

@@ -11,6 +11,7 @@ import {
   LayoutDashboard,
   Menu,
   Search,
+  ShieldCheck,
   Star,
   TrendingUp,
   X,
@@ -41,6 +42,7 @@ export function PortalLayout({ children }: { children: ReactNode }) {
     { href: "/markets/indices", label: t.nav.indices, icon: BarChart3 },
     { href: "/markets/crypto", label: t.nav.crypto, icon: Coins },
     { href: "/favorites", label: t.nav.favorites, icon: Star },
+    { href: "/sources", label: language === "pt-BR" ? "Fontes" : "Sources", icon: ShieldCheck },
   ];
 
   useEffect(() => {
@@ -198,6 +200,20 @@ export function PortalLayout({ children }: { children: ReactNode }) {
       </header>
 
       <main className="mx-auto max-w-7xl px-4 py-6">{children}</main>
+
+      <footer className="mt-12 border-t border-border/50 bg-card/40 py-6 text-center text-xs text-muted-foreground">
+        <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-2 px-4 sm:flex-row">
+          <p>
+            © 2026 Aurora FX ·{" "}
+            {language === "pt-BR"
+              ? "Portal público de inteligência financeira — dados oficiais com proveniência verificável."
+              : "Public financial intelligence portal — verifiable official data with provenance."}
+          </p>
+          <Link href="/sources" className="font-medium text-primary hover:underline">
+            {language === "pt-BR" ? "Fontes, Licenças & Metodologia →" : "Sources, Licenses & Methodology →"}
+          </Link>
+        </div>
+      </footer>
     </div>
   );
 }

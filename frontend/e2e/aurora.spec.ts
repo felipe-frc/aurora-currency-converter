@@ -93,5 +93,8 @@ test.describe("Aurora Currency Converter", () => {
 
     await page.getByRole("link", { name: /Favoritos|Favorites/i }).click();
     await expect(page).toHaveURL(/\/favorites$/);
+
+    await page.getByRole("link", { name: /^Fontes$|^Sources$/i }).click();
+    await expect(page).toHaveURL(/\/sources$/);
   });
 });

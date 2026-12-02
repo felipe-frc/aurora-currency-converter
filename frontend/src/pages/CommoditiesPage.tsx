@@ -111,8 +111,13 @@ export default function CommoditiesPage() {
                   </div>
                   <h3 className="mt-1 text-sm font-semibold text-foreground">{name}</h3>
                   <p className="mt-2 text-2xl font-bold tabular-nums text-foreground">
-                    {Number(item.value).toFixed(2)}{" "}
-                    <span className="text-xs font-normal text-muted-foreground">{item.currency}</span>
+                    {new Intl.NumberFormat(language === "pt-BR" ? "pt-BR" : "en-US", {
+                      minimumFractionDigits: 2,
+                      maximumFractionDigits: 2,
+                    }).format(Number(item.value))}{" "}
+                    <span className="text-xs font-normal text-muted-foreground">
+                      {item.currency === "INDEX" ? "pts" : item.currency}
+                    </span>
                   </p>
                   <p className="mt-1 text-[11px] text-muted-foreground">
                     {item.unit} · Ref: {item.referenceDate}
