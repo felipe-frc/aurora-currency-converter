@@ -147,7 +147,7 @@ public sealed class EcbEconomicIndicatorProvider : IEconomicIndicatorProvider
         {
             throw;
         }
-        catch (Exception ex) when (ex is JsonException or HttpRequestException or OperationCanceledException or KeyNotFoundException)
+        catch (Exception ex) when (ex is not ExternalProviderException && !cancellationToken.IsCancellationRequested)
         {
             sw.Stop();
             _telemetry.RecordProviderCall(ProviderSlug, "error", sw.Elapsed.TotalMilliseconds);

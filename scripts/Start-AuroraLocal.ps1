@@ -46,6 +46,7 @@ function Read-ValidatedDpapiSecret {
 
 $sensitiveVars = @(
     "AURORA_DB_PASSWORD",
+    "PGPASSWORD",
     "AURORA_COINGECKO_ENABLED",
     "AURORA_COINGECKO_API_KEY",
     "AURORA_EIA_ENABLED",
@@ -57,23 +58,33 @@ $sensitiveVars = @(
 )
 
 try {
-    # Preserve existing PostgreSQL password from running container if not supplied
+    # Load PostgreSQL password consistently: explicit env -> DPAPI Postgres.xml -> existing running container
     if (-not $env:AURORA_DB_PASSWORD) {
-        $pgEnv = docker inspect aurora-fx-postgres-1 --format "{{range .Config.Env}}{{println .}}{{end}}" 2>$null
-        $pwLine = $pgEnv | Where-Object { $_ -like "POSTGRES_PASSWORD=*" } | Select-Object -First 1
-        if ($pwLine) {
-            $env:AURORA_DB_PASSWORD = $pwLine.Substring("POSTGRES_PASSWORD=".Length)
+        $dpapiPg = Read-ValidatedDpapiSecret "Postgres"
+        if ($dpapiPg) {
+            $env:AURORA_DB_PASSWORD = $dpapiPg
         } else {
-            throw "AURORA_DB_PASSWORD is not set and existing aurora-fx-postgres-1 container was not found."
+            $pgEnv = docker inspect aurora-fx-postgres-1 --format "{{range .Config.Env}}{{println .}}{{end}}" 2>$null
+            $pwLine = $pgEnv | Where-Object { $_ -like "POSTGRES_PASSWORD=*" } | Select-Object -First 1
+            if ($pwLine) {
+                $env:AURORA_DB_PASSWORD = $pwLine.Substring("POSTGRES_PASSWORD=".Length)
+            } else {
+                throw "AURORA_DB_PASSWORD is not set, Postgres.xml DPAPI secret not found, and existing aurora-fx-postgres-1 container was not found."
+            }
         }
     }
 
-    # Verify TCP password authentication against existing PostgreSQL container bridge IP (not loopback trust)
+    # Verify TCP password authentication against existing PostgreSQL container bridge IP without exposing password in CLI args
     $pgIp = docker inspect aurora-fx-postgres-1 --format "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}" 2>$null
     if ($pgIp) {
-        $authCheck = docker exec -e "PGPASSWORD=$($env:AURORA_DB_PASSWORD)" aurora-fx-postgres-1 psql -h $pgIp -U aurora -d aurora_fx -tAc "SELECT 1;" 2>$null
+        $env:PGPASSWORD = $env:AURORA_DB_PASSWORD
+        try {
+            $authCheck = docker exec -e PGPASSWORD aurora-fx-postgres-1 psql -h $pgIp -U aurora -d aurora_fx -tAc "SELECT 1;" 2>$null
+        } finally {
+            Remove-Item "Env:PGPASSWORD" -ErrorAction SilentlyContinue
+        }
         if (-not $authCheck -or $authCheck.Trim() -ne "1") {
-            throw "PostgreSQL TCP authentication failed for user 'aurora' against existing volume aurora_postgres_data. Supply the original AURORA_DB_PASSWORD matching the initialized volume (do not recreate the database)."
+            throw "PostgreSQL TCP authentication failed for user 'aurora' against existing volume aurora_postgres_data. Ensure Postgres.xml DPAPI secret matches the initialized volume."
         }
     }
 
