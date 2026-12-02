@@ -35,7 +35,9 @@ public sealed class ExchangeRateService
 {
     public const int MaxHistoryWindowDays = 1826; // 5 years
     public const int MaxHistoryPageSize = 365;
+    private const int CoverageBoundaryToleranceDays = 5;
     private static readonly TimeSpan FreshnessWindow = TimeSpan.FromHours(24);
+    private static readonly TimeSpan MaxFreshQuoteAge = TimeSpan.FromDays(4);
     private static readonly TimeSpan StaleFallbackMaxAge = TimeSpan.FromDays(7);
     private static readonly TimeSpan LatestCacheTtl = TimeSpan.FromMinutes(30);
     private static readonly TimeSpan HistoryCacheTtl = TimeSpan.FromMinutes(30);
@@ -125,6 +127,7 @@ public sealed class ExchangeRateService
         }
 
         var pair = new CurrencyPair(baseCode, quoteCode);
+        var preferredProvider = _providers.FirstOrDefault(p => p.SupportsPair(pair))?.DisplayName;
         var cacheKey = $"aurora:v1:fx:history:{pair.Base.Value}:{pair.Quote.Value}:{fromDate:yyyy-MM-dd}:{toDate:yyyy-MM-dd}:{page}:{pageSize}";
 
         return await _cache.GetOrCreateAsync(
@@ -132,16 +135,24 @@ public sealed class ExchangeRateService
             HistoryCacheTtl,
             async ct =>
             {
-                var (storedItems, totalCount) = await _store.GetHistoricalRatesPageAsync(pair, fromDate, toDate, page, pageSize, ct);
+                var coverage = await _store.GetHistoricalRateCoverageAsync(pair, fromDate, toDate, preferredProvider, ct);
+                var effectiveEnd = toDate < DateOnly.FromDateTime(DateTime.UtcNow) ? toDate : DateOnly.FromDateTime(DateTime.UtcNow);
+                var rangeIsCovered =
+                    coverage.Count > 0 &&
+                    coverage.MinDate.HasValue &&
+                    coverage.MaxDate.HasValue &&
+                    coverage.MinDate.Value <= fromDate.AddDays(CoverageBoundaryToleranceDays) &&
+                    coverage.MaxDate.Value >= effectiveEnd.AddDays(-CoverageBoundaryToleranceDays);
 
-                var needsRangeBackfill = totalCount == 0 || (spanDays >= 1 && totalCount < 2);
-                if (needsRangeBackfill && _providers.Count > 0)
+                if (!rangeIsCovered && _providers.Count > 0)
                 {
                     await TryBackfillHistoryFromProvidersAsync(pair, fromDate, toDate, ct);
-                    (storedItems, totalCount) = await _store.GetHistoricalRatesPageAsync(pair, fromDate, toDate, page, pageSize, ct);
                 }
 
-                var providerName = storedItems.FirstOrDefault()?.Provider ?? "ECB/Frankfurter";
+                var (storedItems, totalCount) = await _store.GetHistoricalRatesPageAsync(
+                    pair, fromDate, toDate, page, pageSize, preferredProvider, ct);
+
+                var providerName = storedItems.FirstOrDefault()?.Provider ?? preferredProvider ?? "ECB/Frankfurter";
                 var points = storedItems
                     .Select(r => new HistoricalRatePoint(DateOnly.FromDateTime(r.ReferenceTimestamp.UtcDateTime), r.Rate))
                     .ToArray();
@@ -263,9 +274,10 @@ public sealed class ExchangeRateService
         CancellationToken cancellationToken)
     {
         var stored = await _store.GetLatestRatesForBaseAsync(baseCode, targets, cancellationToken);
-        if (stored.Count == targets.Count && stored.All(IsFresh))
+        var completeFreshProvider = SelectCompleteSingleProviderBasket(stored, targets, requireFresh: true);
+        if (completeFreshProvider is not null)
         {
-            return BuildSnapshotFromRates(baseCode, stored, isStale: false);
+            return BuildSnapshotFromRates(baseCode, completeFreshProvider, isStale: false);
         }
 
         Exception? lastProviderError = null;
@@ -286,7 +298,7 @@ public sealed class ExchangeRateService
                 if (fetched.Count > 0)
                 {
                     await _store.UpsertExchangeRatesAsync(fetched, cancellationToken);
-                    if (fetched.Count == targets.Count)
+                    if (fetched.Select(r => r.Pair.Quote).Distinct().Count() == targets.Count)
                     {
                         return BuildSnapshotFromRates(baseCode, fetched, isStale: false);
                     }
@@ -308,12 +320,7 @@ public sealed class ExchangeRateService
 
         // Re-check durable store for explicit stale-policy fallback (preserving single-provider methodology)
         stored = await _store.GetLatestRatesForBaseAsync(baseCode, targets, cancellationToken);
-        var validStored = stored
-            .Where(IsWithinStalePolicy)
-            .GroupBy(r => r.Provider, StringComparer.OrdinalIgnoreCase)
-            .OrderByDescending(g => g.Count())
-            .FirstOrDefault()?
-            .ToArray();
+        var validStored = SelectBestSingleProviderBasket(stored.Where(IsWithinStalePolicy).ToArray());
 
         if (validStored is { Length: > 0 })
         {
@@ -397,8 +404,58 @@ public sealed class ExchangeRateService
             .ToArray();
     }
 
-    private static bool IsFresh(ExchangeRate rate) =>
-        (DateTimeOffset.UtcNow - rate.IngestedAtUtc) <= FreshnessWindow;
+    private ExchangeRate[]? SelectCompleteSingleProviderBasket(
+        IReadOnlyCollection<ExchangeRate> rates,
+        IReadOnlyCollection<CurrencyCode> targets,
+        bool requireFresh)
+    {
+        var candidates = rates
+            .Where(r => !requireFresh || IsFresh(r))
+            .GroupBy(r => r.Provider, StringComparer.OrdinalIgnoreCase)
+            .Select(g => new
+            {
+                Provider = g.Key,
+                Items = g.GroupBy(x => x.Pair.Quote).Select(q => q.OrderByDescending(x => x.ReferenceTimestamp).First()).ToArray(),
+                Priority = GetProviderPriority(g.Key),
+            })
+            .Where(x => x.Items.Length == targets.Count)
+            .OrderBy(x => x.Priority)
+            .ThenByDescending(x => x.Items.Max(i => i.ReferenceTimestamp))
+            .FirstOrDefault();
+
+        return candidates?.Items;
+    }
+
+    private ExchangeRate[]? SelectBestSingleProviderBasket(IReadOnlyCollection<ExchangeRate> rates)
+    {
+        if (rates.Count == 0)
+        {
+            return null;
+        }
+
+        return rates
+            .GroupBy(r => r.Provider, StringComparer.OrdinalIgnoreCase)
+            .Select(g => new
+            {
+                Items = g.GroupBy(x => x.Pair.Quote).Select(q => q.OrderByDescending(x => x.ReferenceTimestamp).First()).ToArray(),
+                Priority = GetProviderPriority(g.Key),
+            })
+            .OrderByDescending(x => x.Items.Length)
+            .ThenBy(x => x.Priority)
+            .First()
+            .Items;
+    }
+
+    private int GetProviderPriority(string providerDisplayName) =>
+        _providers.FirstOrDefault(p => string.Equals(p.DisplayName, providerDisplayName, StringComparison.OrdinalIgnoreCase))?.Priority
+        ?? int.MaxValue;
+
+    private static bool IsFresh(ExchangeRate rate)
+    {
+        var now = DateTimeOffset.UtcNow;
+        return (now - rate.IngestedAtUtc) <= FreshnessWindow &&
+               (now - rate.ReferenceTimestamp) <= MaxFreshQuoteAge;
+    }
 
     private static bool IsWithinStalePolicy(ExchangeRate rate) =>
         (DateTimeOffset.UtcNow - rate.ReferenceTimestamp) <= StaleFallbackMaxAge;

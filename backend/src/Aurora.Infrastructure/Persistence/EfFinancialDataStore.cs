@@ -57,15 +57,16 @@ public sealed class EfFinancialDataStore : IFinancialDataStore
             query = query.Where(r => targets.Contains(r.QuoteCurrency));
         }
 
-        // Fetch most recent entries bounded to recent window and select latest per quote currency
+        // Fetch recent entries and retain the latest observation per (Provider, QuoteCurrency)
+        // so single-provider basket selection never loses a complete provider snapshot.
         var candidates = await query
             .OrderByDescending(r => r.ReferenceTimestamp)
             .ThenByDescending(r => r.IngestedAtUtc)
-            .Take(200)
+            .Take(400)
             .ToListAsync(cancellationToken);
 
         return candidates
-            .GroupBy(r => r.QuoteCurrency, StringComparer.Ordinal)
+            .GroupBy(r => (r.Provider, r.QuoteCurrency))
             .Select(g => MapExchangeRate(g.First()))
             .ToArray();
     }
@@ -90,16 +91,26 @@ public sealed class EfFinancialDataStore : IFinancialDataStore
         DateOnly toDate,
         int page,
         int pageSize,
+        string? preferredProvider,
         CancellationToken cancellationToken)
     {
         var fromUtc = new DateTimeOffset(fromDate.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
         var toUtc = new DateTimeOffset(toDate.ToDateTime(TimeOnly.MaxValue), TimeSpan.Zero);
+
+        var selectedProvider = await ResolveSingleHistoricalProviderAsync(
+            pair, fromUtc, toUtc, preferredProvider, cancellationToken);
+
+        if (selectedProvider is null)
+        {
+            return ([], 0);
+        }
 
         var baseQuery = _db.ExchangeRates
             .AsNoTracking()
             .Where(r =>
                 r.BaseCurrency == pair.Base.Value &&
                 r.QuoteCurrency == pair.Quote.Value &&
+                r.Provider == selectedProvider &&
                 r.ReferenceTimestamp >= fromUtc &&
                 r.ReferenceTimestamp <= toUtc);
 
@@ -116,6 +127,84 @@ public sealed class EfFinancialDataStore : IFinancialDataStore
             .ToListAsync(cancellationToken);
 
         return (items.Select(MapExchangeRate).ToArray(), totalCount);
+    }
+
+    public async Task<(DateOnly? MinDate, DateOnly? MaxDate, int Count)> GetHistoricalRateCoverageAsync(
+        CurrencyPair pair,
+        DateOnly fromDate,
+        DateOnly toDate,
+        string? preferredProvider,
+        CancellationToken cancellationToken)
+    {
+        var fromUtc = new DateTimeOffset(fromDate.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+        var toUtc = new DateTimeOffset(toDate.ToDateTime(TimeOnly.MaxValue), TimeSpan.Zero);
+
+        var selectedProvider = await ResolveSingleHistoricalProviderAsync(
+            pair, fromUtc, toUtc, preferredProvider, cancellationToken);
+
+        if (selectedProvider is null)
+        {
+            return (null, null, 0);
+        }
+
+        var dates = await _db.ExchangeRates
+            .AsNoTracking()
+            .Where(r =>
+                r.BaseCurrency == pair.Base.Value &&
+                r.QuoteCurrency == pair.Quote.Value &&
+                r.Provider == selectedProvider &&
+                r.ReferenceTimestamp >= fromUtc &&
+                r.ReferenceTimestamp <= toUtc)
+            .Select(r => r.ReferenceTimestamp)
+            .ToListAsync(cancellationToken);
+
+        if (dates.Count == 0)
+        {
+            return (null, null, 0);
+        }
+
+        return (
+            DateOnly.FromDateTime(dates.Min().UtcDateTime),
+            DateOnly.FromDateTime(dates.Max().UtcDateTime),
+            dates.Count);
+    }
+
+    private async Task<string?> ResolveSingleHistoricalProviderAsync(
+        CurrencyPair pair,
+        DateTimeOffset fromUtc,
+        DateTimeOffset toUtc,
+        string? preferredProvider,
+        CancellationToken cancellationToken)
+    {
+        var providerCounts = await _db.ExchangeRates
+            .AsNoTracking()
+            .Where(r =>
+                r.BaseCurrency == pair.Base.Value &&
+                r.QuoteCurrency == pair.Quote.Value &&
+                r.ReferenceTimestamp >= fromUtc &&
+                r.ReferenceTimestamp <= toUtc)
+            .GroupBy(r => r.Provider)
+            .Select(g => new { Provider = g.Key, Count = g.Count() })
+            .ToListAsync(cancellationToken);
+
+        if (providerCounts.Count == 0)
+        {
+            return null;
+        }
+
+        if (!string.IsNullOrWhiteSpace(preferredProvider) &&
+            providerCounts.Any(p => string.Equals(p.Provider, preferredProvider, StringComparison.OrdinalIgnoreCase)))
+        {
+            return providerCounts
+                .First(p => string.Equals(p.Provider, preferredProvider, StringComparison.OrdinalIgnoreCase))
+                .Provider;
+        }
+
+        return providerCounts
+            .OrderByDescending(p => p.Count)
+            .ThenBy(p => p.Provider, StringComparer.Ordinal)
+            .First()
+            .Provider;
     }
 
     public async Task<int> UpsertExchangeRatesAsync(
@@ -241,6 +330,29 @@ public sealed class EfFinancialDataStore : IFinancialDataStore
             .ToListAsync(cancellationToken);
 
         return (items.Select(MapEconomicObservation).ToArray(), totalCount);
+    }
+
+    public async Task<(DateOnly? MinDate, DateOnly? MaxDate, int Count)> GetEconomicHistoryCoverageAsync(
+        string indicatorCode,
+        DateOnly fromDate,
+        DateOnly toDate,
+        CancellationToken cancellationToken)
+    {
+        var dates = await _db.EconomicIndicators
+            .AsNoTracking()
+            .Where(e =>
+                e.IndicatorCode == indicatorCode &&
+                e.ReferenceDate >= fromDate &&
+                e.ReferenceDate <= toDate)
+            .Select(e => e.ReferenceDate)
+            .ToListAsync(cancellationToken);
+
+        if (dates.Count == 0)
+        {
+            return (null, null, 0);
+        }
+
+        return (dates.Min(), dates.Max(), dates.Count);
     }
 
     public async Task<int> UpsertEconomicObservationsAsync(

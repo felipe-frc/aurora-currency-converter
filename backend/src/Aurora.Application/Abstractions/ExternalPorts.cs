@@ -94,6 +94,14 @@ public interface IFinancialDataStore
         DateOnly toDate,
         int page,
         int pageSize,
+        string? preferredProvider,
+        CancellationToken cancellationToken);
+
+    Task<(DateOnly? MinDate, DateOnly? MaxDate, int Count)> GetHistoricalRateCoverageAsync(
+        CurrencyPair pair,
+        DateOnly fromDate,
+        DateOnly toDate,
+        string? preferredProvider,
         CancellationToken cancellationToken);
 
     Task<int> UpsertExchangeRatesAsync(
@@ -109,6 +117,12 @@ public interface IFinancialDataStore
         DateOnly toDate,
         int page,
         int pageSize,
+        CancellationToken cancellationToken);
+
+    Task<(DateOnly? MinDate, DateOnly? MaxDate, int Count)> GetEconomicHistoryCoverageAsync(
+        string indicatorCode,
+        DateOnly fromDate,
+        DateOnly toDate,
         CancellationToken cancellationToken);
 
     Task<int> UpsertEconomicObservationsAsync(

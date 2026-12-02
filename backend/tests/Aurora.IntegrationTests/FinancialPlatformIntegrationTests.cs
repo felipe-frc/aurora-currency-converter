@@ -75,6 +75,7 @@ public sealed class AuroraPlatformFixture : IAsyncLifetime
 public sealed class FakeExchangeRateProvider : IExchangeRateProvider
 {
     public int LatestCalls { get; private set; }
+    public int HistoricalCalls { get; private set; }
     public string ProviderSlug => "frankfurter-ecb";
     public string DisplayName => "ECB/Frankfurter";
     public int Priority => 10;
@@ -87,7 +88,7 @@ public sealed class FakeExchangeRateProvider : IExchangeRateProvider
         CancellationToken cancellationToken)
     {
         LatestCalls++;
-        var refTime = new DateTimeOffset(2026, 12, 1, 15, 0, 0, TimeSpan.Zero);
+        var refTime = DateTimeOffset.UtcNow.AddHours(-1);
         var ingested = DateTimeOffset.UtcNow;
 
         var results = targetCurrencies.Select(target =>
@@ -99,6 +100,7 @@ public sealed class FakeExchangeRateProvider : IExchangeRateProvider
                 ("USD", "JPY") => 159.79m,
                 ("EUR", "USD") => 1.0908m,
                 ("EUR", "BRL") => 6.0677m,
+                ("GBP", "JPY") => 201.50m,
                 _ => 1.25m,
             };
 
@@ -114,6 +116,7 @@ public sealed class FakeExchangeRateProvider : IExchangeRateProvider
         DateOnly toDate,
         CancellationToken cancellationToken)
     {
+        HistoricalCalls++;
         var ingested = DateTimeOffset.UtcNow;
         var list = new List<ExchangeRate>
         {
@@ -126,6 +129,7 @@ public sealed class FakeExchangeRateProvider : IExchangeRateProvider
 
 public sealed class FakeEconomicIndicatorProvider : IEconomicIndicatorProvider
 {
+    public int FetchCalls { get; private set; }
     public string ProviderSlug => "bcb-sgs";
 
     public IReadOnlyCollection<EconomicSeriesDescriptor> SupportedSeries { get; } =
@@ -139,6 +143,7 @@ public sealed class FakeEconomicIndicatorProvider : IEconomicIndicatorProvider
         DateOnly toDate,
         CancellationToken cancellationToken)
     {
+        FetchCalls++;
         var d = SupportedSeries.First();
         IReadOnlyList<EconomicIndicatorObservation> list =
         [
@@ -267,5 +272,144 @@ public sealed class FinancialPlatformIntegrationTests(AuroraPlatformFixture fixt
 
         Assert.True(executed);
         Assert.True(await db.IngestionRuns.AnyAsync(r => r.JobKey == "test-job:fx" && r.Status == "Succeeded"));
+    }
+
+    [Fact]
+    public async Task OldHistoricalQuote_IsNeverTreatedAsFreshEvenWhenRecentlyIngested()
+    {
+        await using (var scope = fixture.Factory.Services.CreateAsyncScope())
+        {
+            var store = scope.ServiceProvider.GetRequiredService<IFinancialDataStore>();
+            var oldBackfilledQuote = new ExchangeRate(
+                new CurrencyPair(new("GBP"), new("JPY")),
+                150.00m,
+                new DateTimeOffset(2024, 1, 10, 15, 0, 0, TimeSpan.Zero),
+                DateTimeOffset.UtcNow,
+                "ECB/Frankfurter");
+
+            await store.UpsertExchangeRatesAsync([oldBackfilledQuote], CancellationToken.None);
+        }
+
+        using var client = fixture.Factory.CreateClient();
+        var callsBefore = fixture.FakeFxProvider.LatestCalls;
+
+        var response = await client.PostAsJsonAsync("/api/v1/convert", new { from = "GBP", to = "JPY", amount = "10.00" });
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        // Must have refreshed from provider (201.50 -> 2015 JPY), NOT used stale 2024 rate (150.00 -> 1500 JPY)
+        Assert.True(fixture.FakeFxProvider.LatestCalls > callsBefore);
+        Assert.Equal("2015", doc.RootElement.GetProperty("convertedAmount").GetString());
+        Assert.False(doc.RootElement.GetProperty("isStale").GetBoolean());
+    }
+
+    [Fact]
+    public async Task PartialHistoricalCoverage_TriggersBackfillForBothFxAndEconomicSeries()
+    {
+        await using (var scope = fixture.Factory.Services.CreateAsyncScope())
+        {
+            var store = scope.ServiceProvider.GetRequiredService<IFinancialDataStore>();
+            var ingested = DateTimeOffset.UtcNow;
+            await store.UpsertExchangeRatesAsync(
+            [
+                new ExchangeRate(new CurrencyPair(new("EUR"), new("CAD")), 1.48m, new DateTimeOffset(2026, 11, 30, 15, 0, 0, TimeSpan.Zero), ingested, "ECB/Frankfurter"),
+                new ExchangeRate(new CurrencyPair(new("EUR"), new("CAD")), 1.49m, new DateTimeOffset(2026, 12, 1, 15, 0, 0, TimeSpan.Zero), ingested, "ECB/Frankfurter"),
+            ], CancellationToken.None);
+        }
+
+        using var client = fixture.Factory.CreateClient();
+        var fxHistoryCallsBefore = fixture.FakeFxProvider.HistoricalCalls;
+
+        var fxResp = await client.GetAsync("/api/v1/rates/history?base=EUR&quote=CAD&from=2026-10-01&to=2026-12-01&page=1&pageSize=20");
+        Assert.Equal(HttpStatusCode.OK, fxResp.StatusCode);
+        Assert.Equal(fxHistoryCallsBefore + 1, fixture.FakeFxProvider.HistoricalCalls);
+
+        var econCallsBefore = fixture.FakeEconProvider.FetchCalls;
+        var econResp = await client.GetAsync("/api/v1/economics/history?code=BR_SELIC_TARGET&from=2026-01-01&to=2026-12-01&page=1&pageSize=20");
+        Assert.Equal(HttpStatusCode.OK, econResp.StatusCode);
+        Assert.Equal(econCallsBefore + 1, fixture.FakeEconProvider.FetchCalls);
+    }
+
+    [Fact]
+    public async Task MultiProviderLatestSnapshot_DoesNotSilentlyDropSymbolsWhenProvidersDiffer()
+    {
+        var recentRef = DateTimeOffset.UtcNow.AddHours(-2);
+        var newerRef = DateTimeOffset.UtcNow.AddHours(-1);
+        var ingested = DateTimeOffset.UtcNow;
+
+        await using (var scope = fixture.Factory.Services.CreateAsyncScope())
+        {
+            var store = scope.ServiceProvider.GetRequiredService<IFinancialDataStore>();
+            // AUD/BRL exists in both BCB/PTAX (newer) and ECB/Frankfurter; AUD/JPY only in ECB/Frankfurter
+            await store.UpsertExchangeRatesAsync(
+            [
+                new ExchangeRate(new CurrencyPair(new("AUD"), new("BRL")), 3.70m, newerRef, ingested, "BCB/PTAX"),
+                new ExchangeRate(new CurrencyPair(new("AUD"), new("BRL")), 3.65m, recentRef, ingested, "ECB/Frankfurter"),
+                new ExchangeRate(new CurrencyPair(new("AUD"), new("JPY")), 102.40m, recentRef, ingested, "ECB/Frankfurter"),
+            ], CancellationToken.None);
+        }
+
+        using var client = fixture.Factory.CreateClient();
+        var callsBefore = fixture.FakeFxProvider.LatestCalls;
+
+        var resp = await client.GetAsync("/api/v1/rates/latest?base=AUD&symbols=BRL,JPY");
+        Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
+
+        using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync());
+        Assert.Equal("ECB/Frankfurter", doc.RootElement.GetProperty("provider").GetString());
+        var rates = doc.RootElement.GetProperty("rates");
+        Assert.True(rates.TryGetProperty("BRL", out _));
+        Assert.True(rates.TryGetProperty("JPY", out _));
+        // Complete single-provider basket in store should satisfy fast path without calling upstream
+        Assert.Equal(callsBefore, fixture.FakeFxProvider.LatestCalls);
+    }
+
+    [Fact]
+    public async Task MultiProviderHistory_SelectsSingleConsistentProviderBeforeCountingAndPaginating()
+    {
+        var ingested = DateTimeOffset.UtcNow;
+        await using (var scope = fixture.Factory.Services.CreateAsyncScope())
+        {
+            var store = scope.ServiceProvider.GetRequiredService<IFinancialDataStore>();
+            await store.UpsertExchangeRatesAsync(
+            [
+                new ExchangeRate(new CurrencyPair(new("CHF"), new("BRL")), 6.10m, new DateTimeOffset(2026, 11, 25, 15, 0, 0, TimeSpan.Zero), ingested, "ECB/Frankfurter"),
+                new ExchangeRate(new CurrencyPair(new("CHF"), new("BRL")), 6.12m, new DateTimeOffset(2026, 11, 28, 15, 0, 0, TimeSpan.Zero), ingested, "ECB/Frankfurter"),
+                new ExchangeRate(new CurrencyPair(new("CHF"), new("BRL")), 6.15m, new DateTimeOffset(2026, 12, 1, 15, 0, 0, TimeSpan.Zero), ingested, "ECB/Frankfurter"),
+                new ExchangeRate(new CurrencyPair(new("CHF"), new("BRL")), 6.11m, new DateTimeOffset(2026, 11, 25, 16, 0, 0, TimeSpan.Zero), ingested, "BCB/PTAX"),
+                new ExchangeRate(new CurrencyPair(new("CHF"), new("BRL")), 6.16m, new DateTimeOffset(2026, 12, 1, 16, 0, 0, TimeSpan.Zero), ingested, "BCB/PTAX"),
+            ], CancellationToken.None);
+        }
+
+        using var client = fixture.Factory.CreateClient();
+        var resp = await client.GetAsync("/api/v1/rates/history?base=CHF&quote=BRL&from=2026-11-25&to=2026-12-01&page=1&pageSize=10");
+        Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
+
+        using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync());
+        Assert.Equal("ECB/Frankfurter", doc.RootElement.GetProperty("provider").GetString());
+        Assert.Equal(3, doc.RootElement.GetProperty("totalItems").GetInt32());
+
+        var dates = doc.RootElement.GetProperty("points")
+            .EnumerateArray()
+            .Select(p => p.GetProperty("referenceDate").GetString())
+            .ToArray();
+        Assert.Equal(3, dates.Distinct().Count());
+    }
+
+    [Fact]
+    public void LogSanitizer_StripsLineBreaksAndRejectsForgedCorrelationHeaders()
+    {
+        var forged = "req-123\r\nFAKE LOG ENTRY";
+        var sanitized = Aurora.Api.Infrastructure.LogSanitizer.Sanitize(forged);
+        Assert.DoesNotContain("\r", sanitized);
+        Assert.DoesNotContain("\n", sanitized);
+
+        var resolved = Aurora.Api.Infrastructure.CorrelationAndSecurityMiddleware.ResolveSafeCorrelationId(forged);
+        Assert.NotEqual(forged, resolved);
+        Assert.DoesNotContain("\r", resolved);
+        Assert.DoesNotContain("\n", resolved);
+
+        Assert.Equal("GET", Aurora.Api.Infrastructure.LogSanitizer.SanitizeHttpMethod("get"));
+        Assert.Equal("OTHER", Aurora.Api.Infrastructure.LogSanitizer.SanitizeHttpMethod("EVIL\r\nMETHOD"));
     }
 }

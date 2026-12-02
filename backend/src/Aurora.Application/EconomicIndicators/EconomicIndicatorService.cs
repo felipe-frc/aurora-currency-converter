@@ -140,8 +140,17 @@ public sealed class EconomicIndicatorService
             HistoryCacheTtl,
             async ct =>
             {
-                var (items, totalCount) = await _store.GetEconomicHistoryPageAsync(normalizedCode, fromDate, toDate, page, pageSize, ct);
-                if (totalCount == 0)
+                var coverage = await _store.GetEconomicHistoryCoverageAsync(normalizedCode, fromDate, toDate, ct);
+                var toleranceDays = descriptor.Frequency == Domain.Assets.DataGranularity.Monthly ? 35 : 5;
+                var effectiveEnd = toDate < DateOnly.FromDateTime(DateTime.UtcNow) ? toDate : DateOnly.FromDateTime(DateTime.UtcNow);
+                var rangeIsCovered =
+                    coverage.Count > 0 &&
+                    coverage.MinDate.HasValue &&
+                    coverage.MaxDate.HasValue &&
+                    coverage.MinDate.Value <= fromDate.AddDays(toleranceDays) &&
+                    coverage.MaxDate.Value >= effectiveEnd.AddDays(-toleranceDays);
+
+                if (!rangeIsCovered)
                 {
                     var provider = _providers.First(p => p.SupportedSeries.Any(s => s.IndicatorCode == normalizedCode));
                     try
@@ -150,7 +159,6 @@ public sealed class EconomicIndicatorService
                         if (fetched.Count > 0)
                         {
                             await _store.UpsertEconomicObservationsAsync(fetched, ct);
-                            (items, totalCount) = await _store.GetEconomicHistoryPageAsync(normalizedCode, fromDate, toDate, page, pageSize, ct);
                         }
                     }
                     catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -162,6 +170,8 @@ public sealed class EconomicIndicatorService
                         _logger.LogWarning("Historical economic backfill failed for {IndicatorCode}.", normalizedCode);
                     }
                 }
+
+                var (items, totalCount) = await _store.GetEconomicHistoryPageAsync(normalizedCode, fromDate, toDate, page, pageSize, ct);
 
                 var points = items
                     .Select(i => new EconomicPointDto(i.ReferenceDate, i.Value))
