@@ -151,7 +151,7 @@ test.describe("Aurora FX 3.0 — Live Full-Stack Financial Homologation (Real Do
     await expect(page.getByText(/Custo Total/i)).toBeVisible({ timeout: 15_000 });
   });
 
-  test("7-15. Markets (BR CVM DFP, Global SEC EDGAR, Indices, Crypto CoinGecko), Search, Favorites, Sources, Language, Theme, Mobile", async ({
+  test("7-15. Markets (BR CVM DFP, Global SEC EDGAR, Indices, Crypto Coin Metrics), Search, Favorites, Sources, Language, Theme, Mobile", async ({
     page,
   }) => {
     const pageErrors: string[] = [];
@@ -175,15 +175,36 @@ test.describe("Aurora FX 3.0 — Live Full-Stack Financial Homologation (Real Do
     await expect(page.getByText(/FOREXCOM/i).first()).toBeVisible();
     await expect(page.locator("main .tradingview-widget-container iframe").first()).toBeVisible({ timeout: 25_000 });
 
-    // 10. Crypto remains display-only: restricted JSON/history cannot be reused or exported.
+    // 10. Crypto powered by Coin Metrics Community API (CC BY-NC 4.0) alongside TradingView widgets.
     await page.goto("/markets/crypto");
-    await expect(page.getByText(/CoinGecko Demo: JSON/i)).toBeVisible({ timeout: 25_000 });
+    await expect(page.getByRole("cell", { name: /Bitcoin/i })).toBeVisible({ timeout: 25_000 });
+    await expect(page.getByRole("cell", { name: /Solana/i })).toBeVisible();
+    await expect(page.getByText(/CC BY-NC 4\.0/i).first()).toBeVisible();
+    await expect(page.locator("main .tradingview-widget-container iframe").first()).toBeVisible({ timeout: 25_000 });
+
     const crypto = await page.request.get("http://localhost:8080/api/v1/markets/crypto");
     const cryptoData = await crypto.json();
-    expect(cryptoData.isAvailable).toBe(false);
-    expect(cryptoData.items).toEqual([]);
-    expect(cryptoData.provider.configurationState).toBe("LicenseRestricted");
-    await expect(page.getByRole("button", { name: /Exportar CSV/i })).toHaveCount(0);
+    expect(cryptoData.isAvailable).toBe(true);
+    expect(cryptoData.provider.slug).toBe("coinmetrics");
+    expect(cryptoData.provider.allowsRedistribution).toBe(true);
+    expect(cryptoData.items.length).toBe(11);
+    const solItem = cryptoData.items.find((i: { symbol: string }) => i.symbol === "SOL");
+    expect(solItem).toBeTruthy();
+    expect(solItem.marketCap).toBeNull();
+    expect(Number(solItem.volume)).toBeGreaterThan(0);
+
+    // Verify 90D and 365D history chart switching + asset selection + filter
+    await expect(page.getByText(/BTC — Histórico Diário 30D/i)).toBeVisible({ timeout: 25_000 });
+    await page.getByRole("button", { name: "365D", exact: true }).click();
+    await expect(page.getByText(/BTC — Histórico Diário 365D/i)).toBeVisible({ timeout: 25_000 });
+    await page.getByRole("row", { name: /Solana/i }).click();
+    await expect(page.getByText(/SOL — Histórico Diário 365D/i)).toBeVisible({ timeout: 25_000 });
+
+    // Confirm CoinGecko remains LicenseRestricted with zero programmatic usage
+    const provRes = await page.request.get("http://localhost:8080/api/v1/providers");
+    const provList = (await provRes.json()).items;
+    const cg = provList.find((p: { slug: string }) => p.slug === "coingecko");
+    expect(cg.configurationState).toBe("LicenseRestricted");
 
     // 11. Favorite BTC and verify persistence across reload on /favorites
     await page.getByRole("button", { name: /Favoritar BTC/i }).click();

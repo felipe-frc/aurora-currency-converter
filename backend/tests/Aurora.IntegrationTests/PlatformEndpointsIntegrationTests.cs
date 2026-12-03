@@ -50,15 +50,24 @@ public sealed class PlatformEndpointsIntegrationTests : IClassFixture<AuroraPlat
         try
         {
             using var client = _fixture.Factory.CreateClient();
-            using var category = JsonDocument.Parse(await client.GetStringAsync("/api/v1/markets/crypto"));
-            Assert.False(category.RootElement.GetProperty("isAvailable").GetBoolean());
-            Assert.Equal(0, category.RootElement.GetProperty("items").GetArrayLength());
-            using var detail = JsonDocument.Parse(await client.GetStringAsync("/api/v1/markets/crypto/BTC?from=2026-11-01&to=2026-12-01"));
-            Assert.Equal(JsonValueKind.Null, detail.RootElement.GetProperty("quote").ValueKind);
-            Assert.Equal(0, detail.RootElement.GetProperty("history").GetArrayLength());
+            var categoryRaw = await client.GetStringAsync("/api/v1/markets/crypto");
+            Assert.DoesNotContain("Restricted test Bitcoin", categoryRaw);
+            Assert.DoesNotContain("12345", categoryRaw);
+            using var category = JsonDocument.Parse(categoryRaw);
+            Assert.True(category.RootElement.GetProperty("isAvailable").GetBoolean());
+            Assert.Equal("coinmetrics", category.RootElement.GetProperty("provider").GetProperty("slug").GetString());
+
+            var detailRaw = await client.GetStringAsync("/api/v1/markets/crypto/BTC?from=2026-11-01&to=2026-12-01");
+            Assert.DoesNotContain("Restricted test Bitcoin", detailRaw);
+            Assert.DoesNotContain("12345", detailRaw);
+            using var detail = JsonDocument.Parse(detailRaw);
+            Assert.Equal("Coin Metrics", detail.RootElement.GetProperty("quote").GetProperty("provider").GetString());
+            Assert.True(detail.RootElement.GetProperty("history").GetArrayLength() >= 2);
+
             var search = await client.GetStringAsync("/api/v1/assets/search?q=BTC");
             Assert.DoesNotContain("Restricted test Bitcoin", search);
             Assert.DoesNotContain("12345", search);
+            Assert.Contains("CRYPTO:GLOBAL:BTC", search);
         }
         finally
         {
@@ -66,6 +75,32 @@ public sealed class PlatformEndpointsIntegrationTests : IClassFixture<AuroraPlat
             var db = scope.ServiceProvider.GetRequiredService<Aurora.Infrastructure.Persistence.AuroraDbContext>();
             await db.MarketAssetSnapshots.Where(x => x.CanonicalId == "CRYPTO:GLOBAL:BTC" && x.Provider == "CoinGecko").ExecuteDeleteAsync();
         }
+    }
+
+    [Fact]
+    public async Task CoinMetrics_CachesQuotesPersistsIdempotentlyAndServesHistoryWithoutRedundantQuoteCalls()
+    {
+        using var client = _fixture.Factory.CreateClient();
+        var quotesBefore = _fixture.FakeCryptoProvider.QuoteCalls;
+
+        var firstRaw = await client.GetStringAsync("/api/v1/markets/crypto");
+        var secondRaw = await client.GetStringAsync("/api/v1/markets/crypto");
+        Assert.Contains("Coin Metrics", firstRaw);
+        Assert.Equal(firstRaw, secondRaw);
+
+        // Selecting BTC detail reuses cached category quotes without an extra FetchQuotesAsync call
+        var detailRaw = await client.GetStringAsync("/api/v1/markets/crypto/BTC?from=2026-11-01&to=2026-12-02");
+        Assert.Contains("CRYPTO:GLOBAL:BTC", detailRaw);
+        Assert.True(_fixture.FakeCryptoProvider.QuoteCalls <= quotesBefore + 1);
+
+        // Verify idempotent PostgreSQL persistence & null MarketCap preservation for SOL
+        await using var scope = _fixture.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<Aurora.Infrastructure.Persistence.AuroraDbContext>();
+        var rows = await db.MarketAssetSnapshots.Where(x => x.Provider == "Coin Metrics").ToListAsync();
+        Assert.Equal(2, rows.Count);
+        var sol = Assert.Single(rows, r => r.Symbol == "SOL");
+        Assert.Null(sol.MarketCap);
+        Assert.NotNull(sol.Volume);
     }
 
     [Fact]
@@ -106,6 +141,7 @@ public sealed class PlatformEndpointsIntegrationTests : IClassFixture<AuroraPlat
         Assert.Contains("bcb-sgs", slugs);
         Assert.Contains("bcb-icbr", slugs);
         Assert.Contains("ibge-calendar", slugs);
+        Assert.Contains("coinmetrics", slugs);
         Assert.Contains("coingecko", slugs);
         Assert.Contains("brapi", slugs);
     }
@@ -114,7 +150,7 @@ public sealed class PlatformEndpointsIntegrationTests : IClassFixture<AuroraPlat
     public async Task GatedMarketCategories_ReturnExplicitUnavailabilityWithoutFabricatingData()
     {
         using var client = _fixture.Factory.CreateClient();
-        foreach (var category in new[] { "br-equities", "global-equities", "indices", "crypto" })
+        foreach (var category in new[] { "br-equities", "global-equities", "indices" })
         {
             var response = await client.GetAsync($"/api/v1/markets/{category}");
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);

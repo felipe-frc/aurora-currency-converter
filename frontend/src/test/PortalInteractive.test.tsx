@@ -469,19 +469,19 @@ describe("Portal interactive backend-connected flows", () => {
           isAvailable: true,
           unavailabilityReason: null,
           provider: {
-            slug: "coingecko",
-            displayName: "CoinGecko Demo API",
+            slug: "coinmetrics",
+            displayName: "Coin Metrics Community API",
             category: "crypto",
             operationalState: "Active",
             configurationState: "Enabled",
             healthStatus: "Operational",
-            requiresApiKey: true,
+            requiresApiKey: false,
             allowsPublicDisplay: true,
-            allowsRedistribution: false,
-            licenseSummary: "CoinGecko Demo",
-            attributionText: "Data provided by CoinGecko (https://www.coingecko.com/en/api)",
-            documentationUrl: "https://docs.coingecko.com",
-            rateLimitSummary: "100 req/min",
+            allowsRedistribution: true,
+            licenseSummary: "CC BY-NC 4.0 (Coin Metrics Community Data)",
+            attributionText: "Data provided by Coin Metrics Community API (CC BY-NC 4.0 — https://docs.coinmetrics.io/)",
+            documentationUrl: "https://docs.coinmetrics.io/",
+            rateLimitSummary: "10 req/6s per IP",
           },
           items: [
             {
@@ -492,37 +492,37 @@ describe("Portal interactive backend-connected flows", () => {
               name: "Bitcoin",
               category: "crypto",
               tradingCurrency: "USD",
-              price: "59085.00",
-              change: "-800.00",
-              changePercent: "-1.38",
-              volume: "24530000000",
-              marketCap: "1190000000000",
-              quoteTimestamp: "2026-12-02T20:00:00Z",
-              ingestedAtUtc: "2026-12-02T20:01:00Z",
-              granularity: "intraday",
-              validityState: "delayed",
-              provider: "CoinGecko",
-              attribution: "Data provided by CoinGecko",
+              price: "58913.25",
+              change: "-683.39",
+              changePercent: "-1.15",
+              volume: "7099921280",
+              marketCap: "1185353925551",
+              quoteTimestamp: "2026-12-02T00:00:00Z",
+              ingestedAtUtc: "2026-12-03T10:00:00Z",
+              granularity: "daily",
+              validityState: "valid",
+              provider: "Coin Metrics",
+              attribution: "Data provided by Coin Metrics Community API (CC BY-NC 4.0 — https://docs.coinmetrics.io/)",
             },
             {
-              canonicalId: "CRYPTO:GLOBAL:ETH",
+              canonicalId: "CRYPTO:GLOBAL:SOL",
               assetClass: "Cryptocurrency",
               market: "GLOBAL",
-              symbol: "ETH",
-              name: "Ethereum",
+              symbol: "SOL",
+              name: "Solana",
               category: "crypto",
               tradingCurrency: "USD",
-              price: "1654.19",
-              change: "12.50",
-              changePercent: "0.76",
-              volume: "8200000000",
-              marketCap: "202130000000",
-              quoteTimestamp: "2026-12-02T20:00:00Z",
-              ingestedAtUtc: "2026-12-02T20:01:00Z",
-              granularity: "intraday",
-              validityState: "delayed",
-              provider: "CoinGecko",
-              attribution: "Data provided by CoinGecko",
+              price: "70.58",
+              change: "-1.92",
+              changePercent: "-2.65",
+              volume: "792445061",
+              marketCap: null,
+              quoteTimestamp: "2026-12-02T00:00:00Z",
+              ingestedAtUtc: "2026-12-03T10:00:00Z",
+              granularity: "daily",
+              validityState: "valid",
+              provider: "Coin Metrics",
+              attribution: "Data provided by Coin Metrics Community API (CC BY-NC 4.0 — https://docs.coinmetrics.io/)",
             },
           ],
         };
@@ -543,22 +543,26 @@ describe("Portal interactive backend-connected flows", () => {
       provider: null,
       quote: null,
       history: [
-        { timestamp: "2026-11-30T00:00:00Z", open: "58000", high: "59500", low: "57500", close: "59000", provider: "CoinGecko" },
-        { timestamp: "2026-12-01T00:00:00Z", open: "59000", high: "60000", low: "58500", close: "59085", provider: "CoinGecko" },
+        { timestamp: "2026-11-30T00:00:00Z", open: "58000", high: "58000", low: "58000", close: "58000", provider: "Coin Metrics" },
+        { timestamp: "2026-12-02T00:00:00Z", open: "58913.25", high: "58913.25", low: "58913.25", close: "58913.25", provider: "Coin Metrics" },
       ],
     });
 
-    // Crypto view: sort, filter, click row for history, favorite toggle
+    // Crypto view: sort, timeframe 30D/90D/365D, filter, favorite toggle, Coin Metrics attribution
     const rCrypto = wrap(<MarketsPage />, "/markets/crypto");
     expect(await screen.findByText("Bitcoin")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: /Preço/i }));
-    await user.click(screen.getByRole("button", { name: /24h %/i }));
-    await user.click(screen.getByRole("button", { name: /Volume 24h/i }));
+    expect(screen.getByText("Solana")).toBeInTheDocument();
+    expect(screen.getByText("CC BY-NC 4.0")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Preço Ref\./i }));
+    await user.click(screen.getByRole("button", { name: /Var\. Diária %/i }));
+    await user.click(screen.getByRole("button", { name: /Volume Spot/i }));
     await user.click(screen.getByRole("button", { name: /Capitalização/i }));
+    await user.click(screen.getByRole("button", { name: "90D" }));
+    await user.click(screen.getByRole("button", { name: "365D" }));
     await user.click(screen.getByRole("button", { name: /Favoritar BTC/i }));
     const cryptoSearch = screen.getByRole("searchbox");
-    await user.type(cryptoSearch, "Eth");
-    expect(screen.getByText("Ethereum")).toBeInTheDocument();
+    await user.type(cryptoSearch, "Sol");
+    expect(screen.getByText("Solana")).toBeInTheDocument();
     rCrypto.unmount();
 
     // Indices view: verify honest TradingView CFD/index disclosure banner

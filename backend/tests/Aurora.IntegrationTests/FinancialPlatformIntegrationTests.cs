@@ -30,6 +30,7 @@ public sealed class AuroraPlatformFixture : IAsyncLifetime
 
     public FakeExchangeRateProvider FakeFxProvider { get; } = new();
     public FakeEconomicIndicatorProvider FakeEconProvider { get; } = new();
+    public FakeCoinMetricsMarketProvider FakeCryptoProvider { get; } = new();
 
     public WebApplicationFactory<Program> Factory { get; private set; } = default!;
 
@@ -53,6 +54,16 @@ public sealed class AuroraPlatformFixture : IAsyncLifetime
                     services.RemoveAll<IEconomicIndicatorProvider>();
                     services.AddSingleton<IExchangeRateProvider>(FakeFxProvider);
                     services.AddSingleton<IEconomicIndicatorProvider>(FakeEconProvider);
+
+                    var cmDescriptor = services.FirstOrDefault(
+                        d => d.ServiceType == typeof(IMarketAssetProvider) &&
+                             d.ImplementationFactory is not null);
+                    if (cmDescriptor is not null)
+                    {
+                        services.Remove(cmDescriptor);
+                    }
+
+                    services.Insert(0, ServiceDescriptor.Singleton<IMarketAssetProvider>(FakeCryptoProvider));
                 });
             });
 
@@ -69,6 +80,74 @@ public sealed class AuroraPlatformFixture : IAsyncLifetime
         }
 
         await Task.WhenAll(Postgres.DisposeAsync().AsTask(), Redis.DisposeAsync().AsTask());
+    }
+}
+
+public sealed class FakeCoinMetricsMarketProvider : IMarketAssetProvider
+{
+    public int QuoteCalls { get; private set; }
+    public int HistoryCalls { get; private set; }
+    public string ProviderSlug => "coinmetrics";
+    public string MarketCategory => "crypto";
+    public bool IsEnabled => true;
+
+    public ProviderGovernanceInfo GovernanceInfo => new(
+        ProviderSlug,
+        "Coin Metrics Community API",
+        MarketCategory,
+        ProviderOperationalState.Active,
+        RequiresApiKey: false,
+        AllowsPublicDisplay: true,
+        AllowsRedistribution: true,
+        LicenseSummary: "CC BY-NC 4.0 (Coin Metrics Community Data)",
+        AttributionText: Aurora.Infrastructure.Providers.CoinMetricsCryptoProvider.AttributionText,
+        DocumentationUrl: "https://docs.coinmetrics.io/",
+        RateLimitSummary: "10 req/6s per IP",
+        UnavailabilityReason: null,
+        ConfigurationState: ProviderConfigurationState.Enabled,
+        HealthStatus: ProviderHealthStatus.Operational);
+
+    public Task<IReadOnlyList<MarketAssetSnapshot>> FetchQuotesAsync(
+        IReadOnlyCollection<string>? symbols,
+        CancellationToken cancellationToken)
+    {
+        QuoteCalls++;
+        var refTime = new DateTimeOffset(2026, 12, 2, 0, 0, 0, TimeSpan.Zero);
+        var ingested = DateTimeOffset.UtcNow;
+        IReadOnlyList<MarketAssetSnapshot> all =
+        [
+            new(new AssetIdentifier(AssetClass.Cryptocurrency, "GLOBAL", "BTC"), "Bitcoin", "crypto", "USD",
+                58913.25m, -683.39m, -1.1467m, 7_099_921_280.13m, 1_185_353_925_551.21m, null, null, null, 58913.25m,
+                refTime, ingested, DataGranularity.Daily, ValidityState.Valid, "Coin Metrics",
+                Aurora.Infrastructure.Providers.CoinMetricsCryptoProvider.AttributionText),
+            new(new AssetIdentifier(AssetClass.Cryptocurrency, "GLOBAL", "SOL"), "Solana", "crypto", "USD",
+                70.58m, -1.92m, -2.6455m, 792_445_061.14m, null, null, null, null, 70.58m,
+                refTime, ingested, DataGranularity.Daily, ValidityState.Valid, "Coin Metrics",
+                Aurora.Infrastructure.Providers.CoinMetricsCryptoProvider.AttributionText),
+        ];
+
+        if (symbols is { Count: > 0 })
+        {
+            var wanted = new HashSet<string>(symbols, StringComparer.OrdinalIgnoreCase);
+            return Task.FromResult<IReadOnlyList<MarketAssetSnapshot>>(all.Where(a => wanted.Contains(a.AssetId.Symbol)).ToArray());
+        }
+
+        return Task.FromResult(all);
+    }
+
+    public Task<IReadOnlyList<MarketOhlcBar>> FetchHistoryAsync(
+        string symbol,
+        DateOnly fromDate,
+        DateOnly toDate,
+        CancellationToken cancellationToken)
+    {
+        HistoryCalls++;
+        var bars = new List<MarketOhlcBar>
+        {
+            new(new DateTimeOffset(fromDate.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc), TimeSpan.Zero), 58000m, 58000m, 58000m, 58000m, 6_500_000_000m, "Coin Metrics"),
+            new(new DateTimeOffset(toDate.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc), TimeSpan.Zero), 58913.25m, 58913.25m, 58913.25m, 58913.25m, 7_099_921_280.13m, "Coin Metrics"),
+        };
+        return Task.FromResult<IReadOnlyList<MarketOhlcBar>>(bars);
     }
 }
 

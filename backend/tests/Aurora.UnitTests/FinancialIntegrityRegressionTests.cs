@@ -477,6 +477,175 @@ public sealed class FinancialIntegrityRegressionTests
         Assert.Equal(new DateOnly(2026, 11, 1), point.Date);
     }
 
+    [Fact]
+    public async Task CoinMetrics_FetchesBatchedQuotesWithConsecutiveDailyChangeAndNullMissingMetrics()
+    {
+        var requestedUris = new List<string>();
+        var handler = new StubHandler(req =>
+        {
+            var uri = req.RequestUri!.ToString();
+            requestedUris.Add(uri);
+
+            if (uri.Contains("metrics=PriceUSD", StringComparison.Ordinal))
+            {
+                const string json = """
+                {
+                  "data": [
+                    { "asset": "btc", "time": "2026-12-01T00:00:00.000000000Z", "PriceUSD": "60000.00", "volume_reported_spot_usd_1d": "7000000000.50" },
+                    { "asset": "btc", "time": "2026-12-02T00:00:00.000000000Z", "PriceUSD": "61500.00", "volume_reported_spot_usd_1d": "7200000000.25" },
+                    { "asset": "sol", "time": "2026-11-29T00:00:00.000000000Z", "PriceUSD": "70.00" },
+                    { "asset": "sol", "time": "2026-12-02T00:00:00.000000000Z", "PriceUSD": "73.50", "volume_reported_spot_usd_1d": "790000000.10" }
+                  ]
+                }
+                """;
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(json, Encoding.UTF8, "application/json"),
+                };
+            }
+
+            if (uri.Contains("metrics=CapMrktCurUSD", StringComparison.Ordinal))
+            {
+                // Verify SOL is never requested in CapMrktCurUSD batch (Community 403)
+                Assert.DoesNotContain("sol", uri, StringComparison.OrdinalIgnoreCase);
+                const string json = """
+                {
+                  "data": [
+                    { "asset": "btc", "time": "2026-12-02T00:00:00.000000000Z", "CapMrktCurUSD": "1185353925551.207674916" }
+                  ]
+                }
+                """;
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(json, Encoding.UTF8, "application/json"),
+                };
+            }
+
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
+        });
+
+        using var client = new HttpClient(handler) { BaseAddress = new Uri("https://community-api.coinmetrics.io/v4/") };
+        using var metrics = new AuroraMetrics();
+        var provider = new CoinMetricsCryptoProvider(client, metrics);
+
+        Assert.True(provider.IsEnabled);
+        Assert.True(provider.GovernanceInfo.AllowsPublicDisplay);
+        Assert.True(provider.GovernanceInfo.AllowsRedistribution);
+        Assert.Contains("CC BY-NC 4.0", provider.GovernanceInfo.LicenseSummary);
+
+        var quotes = await provider.FetchQuotesAsync(["BTC", "SOL", "UNKNOWN_TICKER"], CancellationToken.None);
+        Assert.Equal(2, quotes.Count);
+
+        var btc = Assert.Single(quotes, q => q.AssetId.Symbol == "BTC");
+        Assert.Equal("CRYPTO:GLOBAL:BTC", btc.AssetId.Canonical);
+        Assert.Equal(61500m, btc.Price);
+        Assert.Equal(1500m, btc.Change);
+        Assert.Equal(2.5m, btc.ChangePercent); // ((61500/60000)-1)*100 = 2.5%
+        Assert.Equal(7200000000.25m, btc.Volume);
+        Assert.Equal(1185353925551.2077m, btc.MarketCap);
+        Assert.Equal(DataGranularity.Daily, btc.Granularity);
+
+        var sol = Assert.Single(quotes, q => q.AssetId.Symbol == "SOL");
+        Assert.Equal("CRYPTO:GLOBAL:SOL", sol.AssetId.Canonical);
+        Assert.Equal(73.5m, sol.Price);
+        // Non-consecutive gap (Nov 29 -> Dec 2) must NOT produce a fabricated daily change
+        Assert.Null(sol.Change);
+        Assert.Null(sol.ChangePercent);
+        // Missing CapMrktCurUSD must remain null, NEVER zero
+        Assert.Null(sol.MarketCap);
+        Assert.Equal(790000000.1m, sol.Volume);
+    }
+
+    [Fact]
+    public async Task CoinMetrics_HandlesPaginationDeduplicationAndRejectsMaliciousTokensAndSsrfHosts()
+    {
+        var callCount = 0;
+        var handler = new StubHandler(req =>
+        {
+            callCount++;
+            var uri = req.RequestUri!.ToString();
+            if (callCount == 1)
+            {
+                const string page1 = """
+                {
+                  "data": [
+                    { "asset": "btc", "time": "2026-11-30T00:00:00Z", "PriceUSD": "58000.0" },
+                    { "asset": "btc", "time": "2026-12-01T00:00:00Z", "PriceUSD": "59000.0" }
+                  ],
+                  "next_page_token": "tok_page_2.abc-123",
+                  "next_page_url": "https://evil.example/steal"
+                }
+                """;
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(page1, Encoding.UTF8, "application/json"),
+                };
+            }
+
+            // Must NEVER follow next_page_url; must reconstruct authorized route with token
+            Assert.StartsWith("https://community-api.coinmetrics.io/v4/timeseries/asset-metrics", uri);
+            Assert.Contains("next_page_token=tok_page_2.abc-123", uri);
+
+            const string page2 = """
+            {
+              "data": [
+                { "asset": "btc", "time": "2026-12-01T00:00:00Z", "PriceUSD": "59100.0" },
+                { "asset": "btc", "time": "2026-12-02T00:00:00Z", "PriceUSD": "60000.0" }
+              ]
+            }
+            """;
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(page2, Encoding.UTF8, "application/json"),
+            };
+        });
+
+        using var client = new HttpClient(handler) { BaseAddress = new Uri("https://community-api.coinmetrics.io/v4/") };
+        using var metrics = new AuroraMetrics();
+        var provider = new CoinMetricsCryptoProvider(client, metrics);
+
+        var history = await provider.FetchHistoryAsync("BTC", new DateOnly(2026, 11, 30), new DateOnly(2026, 12, 2), CancellationToken.None);
+        Assert.Equal(2, callCount);
+        Assert.Equal(3, history.Count); // Deduplicated 2026-12-01
+        Assert.Equal(58000m, history[0].Close);
+        Assert.Equal(59100m, history[1].Close);
+        Assert.Equal(60000m, history[2].Close);
+
+        // SSRF & token validation checks
+        Assert.True(CoinMetricsCryptoProvider.IsValidNextPageToken("0.MjAyNi0xMi0wMg=="));
+        Assert.False(CoinMetricsCryptoProvider.IsValidNextPageToken("https://evil.com/x"));
+        Assert.False(CoinMetricsCryptoProvider.IsValidNextPageToken("tok&assets=evil"));
+        Assert.False(CoinMetricsCryptoProvider.IsValidNextPageToken("tok\r\nX-Injected: 1"));
+
+        Assert.Throws<ExternalProviderException>(() =>
+            CoinMetricsCryptoProvider.EnsureAuthorizedBaseAddress(new Uri("http://community-api.coinmetrics.io/v4/")));
+        Assert.Throws<ExternalProviderException>(() =>
+            CoinMetricsCryptoProvider.EnsureAuthorizedBaseAddress(new Uri("https://169.254.169.254/latest/meta-data/")));
+    }
+
+    [Fact]
+    public async Task CoinMetrics_MapsHttp429ToRateLimitedAndCoinGeckoRemainsDisabled()
+    {
+        var handler = new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.TooManyRequests));
+        using var client = new HttpClient(handler) { BaseAddress = new Uri("https://community-api.coinmetrics.io/v4/") };
+        using var metrics = new AuroraMetrics();
+        var cm = new CoinMetricsCryptoProvider(client, metrics);
+
+        var ex = await Assert.ThrowsAsync<ExternalProviderException>(() =>
+            cm.FetchQuotesAsync(["BTC"], CancellationToken.None));
+        Assert.Equal(ExternalProviderErrorCode.RateLimited, ex.ErrorCode);
+        Assert.Contains("429", ex.Message);
+
+        // Verify CoinGecko remains strictly disabled even if credential exists
+        var cg = new CoinGeckoCryptoProvider(Options.Create(new ProviderOptions
+        {
+            CoinGecko = new GatedProviderSettings { Enabled = true, ApiKey = new string('x', 12) },
+        }));
+        Assert.False(cg.IsEnabled);
+        Assert.Equal(ProviderConfigurationState.LicenseRestricted, cg.GovernanceInfo.ConfigurationState);
+        Assert.Empty(await cg.FetchQuotesAsync(["BTC"], CancellationToken.None));
+    }
+
     private static void WriteZipEntry(ZipArchive zip, string name, string content)
     {
         var entry = zip.CreateEntry(name);
