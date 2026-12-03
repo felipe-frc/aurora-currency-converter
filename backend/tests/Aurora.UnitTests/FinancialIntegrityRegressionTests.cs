@@ -284,9 +284,8 @@ public sealed class FinancialIntegrityRegressionTests
     }
 
     [Fact]
-    public void CoinGecko_EnforcesLicensingFlagsAndMonthlyCreditBudget()
+    public async Task CoinGecko_DemoBlocksPublicDataOperationsEvenWithConfiguredCredentials()
     {
-        CoinGeckoCryptoProvider.ResetMonthlyUsageForTests();
         using var client = new HttpClient(new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
         {
             Content = new StringContent("[]", Encoding.UTF8, "application/json"),
@@ -298,12 +297,15 @@ public sealed class FinancialIntegrityRegressionTests
         var opts = Options.Create(new ProviderOptions
         {
             CoinGecko = new GatedProviderSettings { Enabled = true, ApiKey = "CG-DEMO-KEY-12345" },
-            CoinGeckoMonthlyCreditBudget = 100,
         });
         using var metrics = new AuroraMetrics();
-        var provider = new CoinGeckoCryptoProvider(client, opts, metrics);
+        var provider = new CoinGeckoCryptoProvider(opts);
 
-        Assert.True(provider.GovernanceInfo.AllowsPublicDisplay);
+        Assert.False(provider.IsEnabled);
+        Assert.False(provider.GovernanceInfo.AllowsPublicDisplay);
+        Assert.Equal(ProviderOperationalState.LicenseRestricted, provider.GovernanceInfo.OperationalState);
+        Assert.Empty(await provider.FetchQuotesAsync(null, CancellationToken.None));
+        Assert.Empty(await provider.FetchHistoryAsync("BTC", new(2026, 1, 1), new(2026, 2, 1), CancellationToken.None));
         Assert.False(provider.GovernanceInfo.AllowsRedistribution);
         Assert.Contains("https://www.coingecko.com/en/api", provider.GovernanceInfo.AttributionText);
     }
@@ -444,6 +446,35 @@ public sealed class FinancialIntegrityRegressionTests
         var restoredMoney = JsonSerializer.Deserialize<Money>(JsonSerializer.Serialize(money, jsonOpts), jsonOpts);
         Assert.Equal(1234.56m, restoredMoney.Amount);
         Assert.Equal("BRL", restoredMoney.Currency.Value);
+    }
+
+    [Fact]
+    public void PinkSheet_IronOreIsCurrent62PercentSpotInDmtWithoutValueConversion()
+    {
+        using var client = new HttpClient();
+        using var metrics = new AuroraMetrics();
+        var provider = new WorldBankPinkSheetCommodityProvider(client,
+            new Aurora.Infrastructure.Caching.RedisFinancialCache(metrics, Microsoft.Extensions.Logging.Abstractions.NullLogger<Aurora.Infrastructure.Caching.RedisFinancialCache>.Instance), metrics);
+        var descriptor = Assert.Single(provider.SupportedSeries, s => s.CommodityCode == "WB_IRON_ORE");
+        Assert.Equal("IRON_ORE", descriptor.SourceSeriesCode);
+        Assert.Equal("USD/dmt", descriptor.Unit);
+        Assert.NotEqual("USD/dmtu", descriptor.Unit);
+        Assert.Contains("62% Fe", descriptor.NameEnUs);
+        using var workbook = new MemoryStream();
+        using (var zip = new ZipArchive(workbook, ZipArchiveMode.Create, true))
+        {
+            WriteZipEntry(zip, "xl/worksheets/sheet2.xml", """
+                <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>
+                <row r="1"><c r="B1" t="inlineStr"><is><t>Gold</t></is></c><c r="C1" t="inlineStr"><is><t>Silver</t></is></c><c r="D1" t="inlineStr"><is><t>Copper</t></is></c><c r="E1" t="inlineStr"><is><t>Iron ore, cfr spot</t></is></c><c r="F1" t="inlineStr"><is><t>Soybeans</t></is></c></row>
+                <row r="2"><c r="E2" t="inlineStr"><is><t>$/dmt</t></is></c></row>
+                <row r="3"><c r="A3" t="inlineStr"><is><t>2026M11</t></is></c><c r="E3"><v>90.6</v></c></row>
+                </sheetData></worksheet>
+                """);
+        }
+        workbook.Position = 0;
+        var point = Assert.Single(WorldBankPinkSheetCommodityProvider.ParseWorkbook(workbook)["WB_IRON_ORE"]);
+        Assert.Equal(90.6m, point.Value);
+        Assert.Equal(new DateOnly(2026, 11, 1), point.Date);
     }
 
     private static void WriteZipEntry(ZipArchive zip, string name, string content)

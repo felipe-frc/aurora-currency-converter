@@ -100,7 +100,7 @@ try {
     $bea = Read-ValidatedDpapiSecret "BEA"
     if ($bea) { $env:AURORA_BEA_ENABLED = "true"; $env:AURORA_BEA_API_KEY = $bea } else { $env:AURORA_BEA_ENABLED = "false" }
 
-    Write-Host "Aurora FX local provider activation: CoinGecko=$($env:AURORA_COINGECKO_ENABLED) EIA=$($env:AURORA_EIA_ENABLED) BLS=$($env:AURORA_BLS_ENABLED) BEA=$($env:AURORA_BEA_ENABLED)" -ForegroundColor Cyan
+    Write-Host "Aurora FX local provider activation: CoinGeckoCredentialLoaded=$($env:AURORA_COINGECKO_ENABLED) CoinGeckoPublicApi=LicenseRestricted EIA=$($env:AURORA_EIA_ENABLED) BLS=$($env:AURORA_BLS_ENABLED) BEA=$($env:AURORA_BEA_ENABLED)" -ForegroundColor Cyan
 
     $argsList = @("compose", "-p", "aurora-fx", "up", "-d")
     if ($Build) { $argsList += "--build" }

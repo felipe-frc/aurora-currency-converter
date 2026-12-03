@@ -88,7 +88,7 @@ export default function MarketsPage() {
     queryKey: ["markets", "crypto", "detail", selectedCrypto, cryptoFrom, cryptoTo],
     queryFn: ({ signal }) =>
       platformApi.getMarketAssetDetail("crypto", selectedCrypto!, cryptoFrom, cryptoTo, signal),
-    enabled: backendEnabled && category === "crypto" && Boolean(selectedCrypto),
+    enabled: backendEnabled && category === "crypto" && Boolean(selectedCrypto) && query.data?.isAvailable === true && query.data.provider?.allowsRedistribution === true,
   });
 
   const secQuery = useQuery({
@@ -166,6 +166,18 @@ export default function MarketsPage() {
       </div>
 
       {/* Authorized public market visualization via TradingView Official Widgets */}
+      {category === "crypto" && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border/60 p-4 text-xs">
+          <p>{isPt
+            ? "Criptoativos: visualização autorizada via TradingView, pares Binance cotados em USDT. Não são preços agregados em USD. CoinGecko Demo: JSON, histórico e exportação bloqueados por ausência de permissão comprovada de redistribuição. Favoritos guardam apenas identificadores locais."
+            : "Crypto display uses official TradingView widgets, Binance pairs quoted in USDT. These are not aggregated USD prices. CoinGecko Demo JSON, history and exports are blocked because redistribution permission has not been established. Favorites store local identifiers only."}</p>
+          {query.data?.isAvailable !== true && <FavoriteToggleButton
+            active={isFavorite("CRYPTO:GLOBAL:BTC")}
+            onClick={() => toggleFavorite({ canonicalId: "CRYPTO:GLOBAL:BTC", symbol: "BTC", name: "Bitcoin", assetClass: "Cryptocurrency", route: "/markets/crypto" })}
+            label={isPt ? "Favoritar BTC" : "Favorite BTC"}
+          />}
+        </div>
+      )}
       <div className="grid gap-6 lg:grid-cols-2">
         <TradingViewMarketOverview category={category} />
         <TradingViewAdvancedChart symbol={activeTab.defaultSymbol} height={440} />
@@ -531,7 +543,7 @@ export default function MarketsPage() {
             </section>
           )}
 
-          {/* Live CoinGecko Demo crypto panel (ephemeral Redis cache, NO CSV export per license) */}
+          {/* Programmatic data is displayed only when the backend establishes availability and licensing */}
           {category === "crypto" && (
             <>
               {query.isLoading ? (
@@ -550,8 +562,8 @@ export default function MarketsPage() {
                       <Info className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
                       <span>
                         {isPt
-                          ? "Cotações agregadas em USD via CoinGecko Demo API (cache efêmero em Redis <=10 min; sem persistência em PostgreSQL e sem exportação CSV por conformidade de licença). Os widgets TradingView acima exibem pares USDT na Binance."
-                          : "Aggregated USD prices via CoinGecko Demo API (ephemeral Redis cache <=10 min; no PostgreSQL persistence and no CSV export per license terms). TradingView widgets above display Binance USDT pairs."}
+                          ? "Cotações agregadas em USD de provedor autorizado. Os widgets TradingView acima exibem pares USDT na Binance."
+                          : "Aggregated USD prices from an authorized provider. TradingView widgets above display Binance USDT pairs."}
                       </span>
                     </div>
                     <div className="relative">

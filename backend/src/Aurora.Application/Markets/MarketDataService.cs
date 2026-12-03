@@ -60,7 +60,7 @@ public sealed class MarketDataService
             .Where(p => string.Equals(p.MarketCategory, normalized, StringComparison.OrdinalIgnoreCase))
             .ToArray();
 
-        var enabledProvider = matchingProviders.FirstOrDefault(p => p.IsEnabled);
+        var enabledProvider = matchingProviders.FirstOrDefault(p => p.IsEnabled && p.GovernanceInfo.AllowsPublicDisplay && p.GovernanceInfo.AllowsRedistribution);
         if (enabledProvider is null)
         {
             var representative = matchingProviders.FirstOrDefault()?.GovernanceInfo;
@@ -127,7 +127,7 @@ public sealed class MarketDataService
             .Where(p => string.Equals(p.MarketCategory, normalized, StringComparison.OrdinalIgnoreCase))
             .ToArray();
 
-        var enabledProvider = matchingProviders.FirstOrDefault(p => p.IsEnabled);
+        var enabledProvider = matchingProviders.FirstOrDefault(p => p.IsEnabled && p.GovernanceInfo.AllowsPublicDisplay && p.GovernanceInfo.AllowsRedistribution);
         if (enabledProvider is null)
         {
             var representative = matchingProviders.FirstOrDefault()?.GovernanceInfo;
@@ -242,6 +242,9 @@ public sealed class MarketDataService
         {
             foreach (var category in new[] { "br-equities", "global-equities", "indices", "crypto" })
             {
+                // Gate before consulting cache or persisted data, including stale restricted snapshots.
+                if (!_marketProviders.Any(p => p.MarketCategory == category && p.IsEnabled && p.GovernanceInfo.AllowsPublicDisplay && p.GovernanceInfo.AllowsRedistribution))
+                    continue;
                 IReadOnlyList<MarketAssetSnapshot> snapshots = await _platformStore.GetMarketSnapshotsAsync(category, cancellationToken);
                 if (snapshots.Count == 0 && category == "crypto")
                 {
@@ -264,6 +267,15 @@ public sealed class MarketDataService
                     }
                 }
             }
+        }
+
+        // Public identifiers are our own navigation metadata; no restricted provider prices/history.
+        if (classFilter is null or "CRYPTO" or "CRYPTOCURRENCY")
+        {
+            foreach (var (symbol, name) in new[] { ("BTC", "Bitcoin"), ("ETH", "Ethereum"), ("SOL", "Solana") })
+                if (Matches(q, symbol, name, $"CRYPTO:GLOBAL:{symbol}"))
+                    results.Add(new($"CRYPTO:GLOBAL:{symbol}", "Cryptocurrency", "GLOBAL", symbol,
+                        name, name, "USDT", "TradingView (display only)", false));
         }
 
         // 5. Common FX currency pairs when searching "USD/BRL", "EUR/BRL", etc.

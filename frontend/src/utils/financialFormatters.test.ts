@@ -134,6 +134,12 @@ describe("financialFormatters", () => {
     expect(formatCommodityDisplay("3821", "USD/onça troy", "USD", "en-US").unitBadge).toBe("/troy oz");
     expect(formatCommodityDisplay("7.05", "USD/kg", "USD", "pt-BR").unitBadge).toBe("/kg");
     expect(formatCommodityDisplay("90.6", "USD/dmtu", "USD", "pt-BR").unitBadge).toBe("/dmtu");
+    for (const language of ["pt-BR", "en-US"]) {
+      const iron = formatCommodityDisplay("90.6", "USD/dmt", "USD", language);
+      expect(iron.unitBadge).toBe("/dmt");
+      expect(iron.unitNote).toBe("USD/dmt");
+      expect(iron.formattedValue).toContain(language === "pt-BR" ? "90,60" : "90.60");
+    }
     expect(formatCommodityDisplay("3.3", "USD/MMBtu", "USD", "pt-BR").unitBadge).toBe("/MMBtu");
     expect(localizeCommodityUnit("USD/tonelada métrica", "en-US")).toContain("metric ton");
 

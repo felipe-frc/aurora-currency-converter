@@ -120,9 +120,6 @@ public sealed class ProviderOptions : IValidatableObject
     [Range(1, 32)]
     public int MaxConcurrentRequestsPerProvider { get; set; } = 8;
 
-    [Range(100, 10_000)]
-    public int CoinGeckoMonthlyCreditBudget { get; set; } = 9_000;
-
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {
         var urlsToValidate = new List<(string Name, string? Url)>

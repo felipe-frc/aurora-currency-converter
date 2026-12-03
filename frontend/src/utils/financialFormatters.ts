@@ -257,7 +257,7 @@ export function formatCommodityDisplay(
     };
   }
 
-  // Monetary commodity quote (USD/bbl, USD/MMBtu, USD/troy oz, USD/mt, USD/kg, USD/dmtu)
+  // dmt (dry metric ton) and dmtu (one percent iron unit) remain distinct.
   const suffix = lowerUnit.includes("barril") || lowerUnit.includes("bbl")
     ? isPt ? "/barril" : "/bbl"
     : lowerUnit.includes("mmbtu")
@@ -268,7 +268,9 @@ export function formatCommodityDisplay(
           ? isPt ? "/t métrica" : "/mt"
           : lowerUnit.includes("dmtu")
             ? "/dmtu"
-            : lowerUnit.includes("/kg")
+            : lowerUnit.includes("/dmt")
+              ? "/dmt"
+              : lowerUnit.includes("/kg")
               ? "/kg"
               : "";
 

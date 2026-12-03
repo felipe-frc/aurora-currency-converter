@@ -1,7 +1,4 @@
-using System.Diagnostics;
 using System.Globalization;
-using System.Net;
-using System.Text.Json;
 using Aurora.Application.Abstractions;
 using Aurora.Domain.Assets;
 using Aurora.Domain.MarketData;
@@ -13,283 +10,35 @@ using Microsoft.Extensions.Options;
 
 namespace Aurora.Infrastructure.Providers;
 
+/// <summary>Demo credentials do not establish rights to redistribute reusable data from a public API.
+/// Public crypto display uses official TradingView embeds; no CoinGecko requests/cache/storage.</summary>
 public sealed class CoinGeckoCryptoProvider : IMarketAssetProvider
 {
-    public const string AttributionText = "Data provided by CoinGecko (https://www.coingecko.com/en/api)";
-    private static int _monthlyCallsUsed;
-    private static int _budgetMonth = DateTime.UtcNow.Month;
-
-    private static readonly IReadOnlyDictionary<string, string> SymbolToCoinId = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
-    {
-        ["BTC"] = "bitcoin",
-        ["ETH"] = "ethereum",
-        ["SOL"] = "solana",
-        ["BNB"] = "binancecoin",
-        ["XRP"] = "ripple",
-        ["ADA"] = "cardano",
-        ["DOGE"] = "dogecoin",
-        ["TRX"] = "tron",
-        ["LINK"] = "chainlink",
-        ["USDC"] = "usd-coin",
-        ["DOT"] = "polkadot",
-        ["AVAX"] = "avalanche-2",
-        ["SUI"] = "sui",
-        ["LTC"] = "litecoin",
-        ["UNI"] = "uniswap",
-    };
-
-    private readonly HttpClient _httpClient;
+    public const string AttributionText = "Powered by CoinGecko (https://www.coingecko.com/en/api)";
     private readonly ProviderOptions _options;
-    private readonly IFinancialTelemetry _telemetry;
-
-    public CoinGeckoCryptoProvider(
-        HttpClient httpClient,
-        IOptions<ProviderOptions> options,
-        IFinancialTelemetry telemetry)
-    {
-        _httpClient = httpClient;
-        _options = options.Value;
-        _telemetry = telemetry;
-    }
-
+    public CoinGeckoCryptoProvider(IOptions<ProviderOptions> options) => _options = options.Value;
     public string ProviderSlug => "coingecko";
     public string MarketCategory => "crypto";
-    public bool IsEnabled => _options.CoinGecko.IsOperational;
-
-    public static int CurrentMonthlyCallsUsed => Volatile.Read(ref _monthlyCallsUsed);
-
-    public static void ResetMonthlyUsageForTests()
-    {
-        Interlocked.Exchange(ref _monthlyCallsUsed, 0);
-        Interlocked.Exchange(ref _budgetMonth, DateTime.UtcNow.Month);
-    }
-
+    public bool IsEnabled => false;
     public ProviderGovernanceInfo GovernanceInfo => new(
-        ProviderSlug,
-        "CoinGecko Demo API",
-        MarketCategory,
-        IsEnabled ? ProviderOperationalState.Active : ProviderOperationalState.CredentialRequired,
-        RequiresApiKey: true,
-        AllowsPublicDisplay: true,
-        AllowsRedistribution: false,
-        LicenseSummary: "CoinGecko Demo Plan (gratuito com atribuição obrigatória e link; exibição pública permitida; cache efêmero <=24h em Redis sem persistência permanente em PostgreSQL; redistribuição/exportação CSV bloqueadas)",
+        ProviderSlug, "CoinGecko Demo API", MarketCategory, ProviderOperationalState.LicenseRestricted,
+        RequiresApiKey: true, AllowsPublicDisplay: false, AllowsRedistribution: false,
+        LicenseSummary: "Demo: testing/exploration. Public reusable JSON redistribution rights have not been established; REST quotes/history/export disabled. Official TradingView display remains available.",
         AttributionText: AttributionText,
-        DocumentationUrl: "https://docs.coingecko.com/reference/introduction",
-        RateLimitSummary: $"Demo: até 100 req/min e orçamento controlado de {_options.CoinGeckoMonthlyCreditBudget:N0}/10.000 créditos/mês (TTL Redis 10 min)",
-        UnavailabilityReason: IsEnabled
-            ? null
-            : "Chave CoinGecko Demo ausente ou inválida (Providers:CoinGecko:ApiKey). Regrave com scripts/Save-AuroraSecret.ps1 -Provider CoinGecko.",
-        KnownLimitation: "Sem persistência permanente em PostgreSQL e sem exportação CSV por conformidade aos Termos de Serviço CoinGecko Demo.");
-
-    private void ReserveMonthlyCredit()
-    {
-        var currentMonth = DateTime.UtcNow.Month;
-        if (Interlocked.Exchange(ref _budgetMonth, currentMonth) != currentMonth)
-        {
-            Interlocked.Exchange(ref _monthlyCallsUsed, 0);
-        }
-
-        var used = Interlocked.Increment(ref _monthlyCallsUsed);
-        if (used > _options.CoinGeckoMonthlyCreditBudget)
-        {
-            _telemetry.RecordProviderCall(ProviderSlug, "rate_limited", 0);
-            throw new ExternalProviderException(
-                "CoinGecko",
-                ExternalProviderErrorCode.RateLimited,
-                "Monthly CoinGecko Demo API credit budget reached.");
-        }
-    }
-
-    public async Task<IReadOnlyList<MarketAssetSnapshot>> FetchQuotesAsync(
-        IReadOnlyCollection<string>? symbols,
-        CancellationToken cancellationToken)
-    {
-        if (!IsEnabled)
-        {
-            return [];
-        }
-
-        ReserveMonthlyCredit();
-
-        var ids = symbols is { Count: > 0 }
-            ? string.Join(',', symbols.Select(ResolveCoinId).Select(Uri.EscapeDataString))
-            : string.Join(',', SymbolToCoinId.Values);
-
-        using var request = new HttpRequestMessage(
-            HttpMethod.Get,
-            $"coins/markets?vs_currency=usd&ids={ids}&order=market_cap_desc&per_page=25&page=1&sparkline=false&price_change_percentage=24h");
-        request.Headers.Add("x-cg-demo-api-key", _options.CoinGecko.ApiKey!.Trim());
-
-        var sw = Stopwatch.StartNew();
-        try
-        {
-            using var response = await _httpClient.SendAsync(request, cancellationToken);
-            if (!response.IsSuccessStatusCode)
-            {
-                sw.Stop();
-                _telemetry.RecordProviderCall(ProviderSlug, $"http_{(int)response.StatusCode}", sw.Elapsed.TotalMilliseconds);
-                var code = response.StatusCode == HttpStatusCode.TooManyRequests
-                    ? ExternalProviderErrorCode.RateLimited
-                    : ExternalProviderErrorCode.UpstreamUnavailable;
-                throw new ExternalProviderException("CoinGecko", code, $"CoinGecko returned HTTP {(int)response.StatusCode}.", (int)response.StatusCode);
-            }
-
-            await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
-            using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
-            var ingestedAt = DateTimeOffset.UtcNow;
-            var results = new List<MarketAssetSnapshot>();
-
-            if (doc.RootElement.ValueKind == JsonValueKind.Array)
-            {
-                foreach (var el in doc.RootElement.EnumerateArray())
-                {
-                    var symbol = el.TryGetProperty("symbol", out var sEl) ? sEl.GetString()?.ToUpperInvariant() : null;
-                    var name = el.TryGetProperty("name", out var nEl) ? nEl.GetString() : null;
-                    if (string.IsNullOrWhiteSpace(symbol) || string.IsNullOrWhiteSpace(name))
-                    {
-                        continue;
-                    }
-
-                    if (!el.TryGetProperty("current_price", out var pEl) || pEl.ValueKind != JsonValueKind.Number || !pEl.TryGetDecimal(out var price))
-                    {
-                        continue;
-                    }
-
-                    decimal? change = el.TryGetProperty("price_change_24h", out var cEl) && cEl.ValueKind == JsonValueKind.Number && cEl.TryGetDecimal(out var ch) ? ch : null;
-                    decimal? changePct = el.TryGetProperty("price_change_percentage_24h", out var cpEl) && cpEl.ValueKind == JsonValueKind.Number && cpEl.TryGetDecimal(out var cp) ? cp : null;
-                    decimal? volume = el.TryGetProperty("total_volume", out var vEl) && vEl.ValueKind == JsonValueKind.Number && vEl.TryGetDecimal(out var vol) ? vol : null;
-                    decimal? marketCap = el.TryGetProperty("market_cap", out var mcEl) && mcEl.ValueKind == JsonValueKind.Number && mcEl.TryGetDecimal(out var mc) ? mc : null;
-                    decimal? high = el.TryGetProperty("high_24h", out var hEl) && hEl.ValueKind == JsonValueKind.Number && hEl.TryGetDecimal(out var hi) ? hi : null;
-                    decimal? low = el.TryGetProperty("low_24h", out var lEl) && lEl.ValueKind == JsonValueKind.Number && lEl.TryGetDecimal(out var lo) ? lo : null;
-
-                    var updated = el.TryGetProperty("last_updated", out var uEl) && DateTimeOffset.TryParse(uEl.GetString(), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var ts)
-                        ? ts
-                        : ingestedAt;
-
-                    results.Add(new MarketAssetSnapshot(
-                        new AssetIdentifier(AssetClass.Cryptocurrency, "GLOBAL", symbol),
-                        name,
-                        MarketCategory,
-                        "USD",
-                        price,
-                        change,
-                        changePct,
-                        volume,
-                        marketCap,
-                        null,
-                        high,
-                        low,
-                        price,
-                        updated,
-                        ingestedAt,
-                        DataGranularity.Intraday,
-                        ValidityState.Delayed,
-                        "CoinGecko",
-                        AttributionText));
-                }
-            }
-
-            sw.Stop();
-            _telemetry.RecordProviderCall(ProviderSlug, "ok", sw.Elapsed.TotalMilliseconds);
-            return results;
-        }
-        catch (ExternalProviderException)
-        {
-            throw;
-        }
-        catch (Exception ex) when (ex is not ExternalProviderException && !cancellationToken.IsCancellationRequested)
-        {
-            sw.Stop();
-            _telemetry.RecordProviderCall(ProviderSlug, "error", sw.Elapsed.TotalMilliseconds);
-            throw new ExternalProviderException("CoinGecko", ExternalProviderErrorCode.UpstreamUnavailable, "CoinGecko request failed.", null, ex);
-        }
-    }
-
-    public async Task<IReadOnlyList<MarketOhlcBar>> FetchHistoryAsync(
-        string symbol,
-        DateOnly fromDate,
-        DateOnly toDate,
-        CancellationToken cancellationToken)
-    {
-        if (!IsEnabled)
-        {
-            return [];
-        }
-
-        ReserveMonthlyCredit();
-
-        var coinId = ResolveCoinId(symbol);
-        var days = Math.Clamp(toDate.DayNumber - fromDate.DayNumber, 7, 365);
-
-        using var request = new HttpRequestMessage(
-            HttpMethod.Get,
-            $"coins/{Uri.EscapeDataString(coinId)}/market_chart?vs_currency=usd&days={days}&interval=daily");
-        request.Headers.Add("x-cg-demo-api-key", _options.CoinGecko.ApiKey!.Trim());
-
-        var sw = Stopwatch.StartNew();
-        try
-        {
-            using var response = await _httpClient.SendAsync(request, cancellationToken);
-            if (!response.IsSuccessStatusCode)
-            {
-                sw.Stop();
-                _telemetry.RecordProviderCall(ProviderSlug, $"http_{(int)response.StatusCode}", sw.Elapsed.TotalMilliseconds);
-                return [];
-            }
-
-            await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
-            using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
-            if (!doc.RootElement.TryGetProperty("prices", out var pricesEl) || pricesEl.ValueKind != JsonValueKind.Array)
-            {
-                sw.Stop();
-                _telemetry.RecordProviderCall(ProviderSlug, "empty", sw.Elapsed.TotalMilliseconds);
-                return [];
-            }
-
-            var bars = new List<MarketOhlcBar>();
-            foreach (var point in pricesEl.EnumerateArray())
-            {
-                if (point.ValueKind != JsonValueKind.Array || point.GetArrayLength() < 2)
-                {
-                    continue;
-                }
-
-                if (!point[0].TryGetInt64(out var unixMs) || !point[1].TryGetDecimal(out var price) || price <= 0m)
-                {
-                    continue;
-                }
-
-                var ts = DateTimeOffset.FromUnixTimeMilliseconds(unixMs);
-                bars.Add(new MarketOhlcBar(ts, price, price, price, price, null, "CoinGecko"));
-            }
-
-            sw.Stop();
-            _telemetry.RecordProviderCall(ProviderSlug, "ok", sw.Elapsed.TotalMilliseconds);
-            return bars
-                .GroupBy(b => DateOnly.FromDateTime(b.Timestamp.UtcDateTime))
-                .Select(g => g.OrderByDescending(x => x.Timestamp).First())
-                .OrderBy(b => b.Timestamp)
-                .ToArray();
-        }
-        catch (ExternalProviderException)
-        {
-            throw;
-        }
-        catch (Exception) when (!cancellationToken.IsCancellationRequested)
-        {
-            sw.Stop();
-            _telemetry.RecordProviderCall(ProviderSlug, "error", sw.Elapsed.TotalMilliseconds);
-            return [];
-        }
-    }
-
-    private static string ResolveCoinId(string symbolOrId)
-    {
-        var trimmed = symbolOrId.Trim();
-        return SymbolToCoinId.TryGetValue(trimmed, out var id)
-            ? id
-            : trimmed.ToLowerInvariant();
-    }
+        DocumentationUrl: "https://support.coingecko.com/articles/1043089972-what-are-the-differences-between-commercial-and-custom-licenses",
+        RateLimitSummary: "Published Demo quota: 10,000 credits/month, 100 requests/min (2026-12-03). Aurora makes zero calls; account-specific consumption has not been independently confirmed.",
+        UnavailabilityReason: "CoinGecko Demo programmatic quotes/history are restricted pending explicit redistribution permission. Use the official TradingView widgets above (Binance USDT pairs).",
+        ConfigurationState: ProviderConfigurationState.LicenseRestricted,
+        HealthStatus: ProviderHealthStatus.NotYetValidated,
+        KnownLimitation: _options.CoinGecko.IsOperational
+            ? "Credential configured; authentication is not re-tested because public data operations are license-restricted. No cache or durable storage is used."
+            : "Public data operations are license-restricted independently of credential configuration.");
+    public Task<IReadOnlyList<MarketAssetSnapshot>> FetchQuotesAsync(
+        IReadOnlyCollection<string>? symbols, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<MarketAssetSnapshot>>([]);
+    public Task<IReadOnlyList<MarketOhlcBar>> FetchHistoryAsync(
+        string symbol, DateOnly fromDate, DateOnly toDate, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<MarketOhlcBar>>([]);
 }
 
 public sealed class BrapiEquityProvider : IMarketAssetProvider

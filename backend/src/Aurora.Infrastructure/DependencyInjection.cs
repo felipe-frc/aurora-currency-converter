@@ -173,10 +173,7 @@ public static class DependencyInjection
         services.AddScoped<InternationalCalendarProvider>();
         services.AddScoped<IEconomicCalendarProvider>(sp => sp.GetRequiredService<InternationalCalendarProvider>());
 
-        ConfigureResilientHttpClient<IMarketAssetProvider, CoinGeckoCryptoProvider>(
-            services,
-            "coingecko",
-            opts => EnsureTrailingSlash(opts.CoinGecko.BaseUrl ?? "https://api.coingecko.com/api/v3"));
+        services.AddScoped<IMarketAssetProvider, CoinGeckoCryptoProvider>();
 
         ConfigureResilientHttpClient<SecEdgarFundamentalsProvider, SecEdgarFundamentalsProvider>(
             services,
@@ -216,6 +213,9 @@ public static class DependencyInjection
         {
             ConfigureClientDefaults(sp, client, clientName, baseUrlSelector);
         });
+        // EIA/BEA require query credentials. Provider metrics retain operational evidence
+        // without allowing generic HttpClient logging to serialize request URLs.
+        builder.RemoveAllLoggers();
 
         builder.ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
         {
@@ -248,6 +248,7 @@ public static class DependencyInjection
         {
             ConfigureClientDefaults(sp, client, clientName, baseUrlSelector);
         });
+        builder.RemoveAllLoggers();
 
         builder.ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
         {

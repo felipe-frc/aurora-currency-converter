@@ -37,7 +37,7 @@ public sealed partial class WorldBankPinkSheetCommodityProvider : ICommodityProv
             new("WB_COPPER", "CMDTY:GLOBAL:COPPER", "COPPER", "Cobre (Média Mensal — World Bank)", "Copper (Monthly Average — World Bank)", "Metals", "USD/tonelada métrica", "USD", "MonthlyAverage", DataGranularity.Monthly, ProviderDisplayName, AttributionText),
             "Copper"),
         new(
-            new("WB_IRON_ORE", "CMDTY:GLOBAL:IRON_ORE", "IRON_ORE", "Minério de Ferro CFR Spot (Média Mensal — World Bank)", "Iron Ore CFR Spot (Monthly Average — World Bank)", "Metals", "USD/dmtu", "USD", "MonthlyAverage", DataGranularity.Monthly, ProviderDisplayName, AttributionText),
+            new("WB_IRON_ORE", "CMDTY:GLOBAL:IRON_ORE", "IRON_ORE", "Minério de Ferro 62% Fe CFR China (Média Mensal — World Bank)", "Iron Ore 62% Fe CFR China (Monthly Average — World Bank)", "Metals", "USD/dmt", "USD", "MonthlyAverage", DataGranularity.Monthly, ProviderDisplayName, AttributionText),
             "Iron ore, cfr spot"),
         new(
             new("WB_COFFEE_ARABICA", "CMDTY:GLOBAL:COFFEE_ARABICA", "COFFEE_ARABIC", "Café Arábica (Média Mensal — World Bank)", "Coffee Arabica (Monthly Average — World Bank)", "Agriculture", "USD/kg", "USD", "MonthlyAverage", DataGranularity.Monthly, ProviderDisplayName, AttributionText),
@@ -272,6 +272,9 @@ public sealed partial class WorldBankPinkSheetCommodityProvider : ICommodityProv
 
             foreach (var (col, code) in colToCode)
             {
+                // Only the current 62% Fe CFR China specification belongs to this series.
+                // Earlier annual-contract dmtu quotations are not interchangeable with USD/dmt.
+                if (code == "WB_IRON_ORE" && refDate < new DateOnly(2008, 12, 1)) continue;
                 if (!rowCells.TryGetValue(col, out var rawVal) || string.IsNullOrWhiteSpace(rawVal))
                 {
                     continue;
@@ -339,6 +342,11 @@ public sealed partial class WorldBankPinkSheetCommodityProvider : ICommodityProv
 
             var col = ExtractColumnLetters(cellRef);
             var type = c.Attribute("t")?.Value;
+            if (type == "inlineStr")
+            {
+                cells[col] = string.Concat(c.Descendants(ns + "t").Select(t => t.Value));
+                continue;
+            }
             var raw = c.Element(ns + "v")?.Value;
             if (raw is null)
             {

@@ -42,7 +42,7 @@ if (args.Contains("--migrate-only", StringComparer.OrdinalIgnoreCase))
     }
     catch (Exception ex)
     {
-        Console.Error.WriteLine($"AuroraDb migration failed: {ex.GetType().Name}: {ex.Message}");
+        Console.Error.WriteLine($"AuroraDb migration failed: {ex.GetType().Name}. See database availability and configuration without logging credentials.");
         Environment.ExitCode = 1;
         return;
     }
@@ -123,7 +123,11 @@ builder.Services.AddOpenTelemetry()
     .ConfigureResource(r => r.AddService("Aurora.Api", serviceVersion: "3.0.0-alpha.1"))
     .WithTracing(tracing => tracing
         .AddAspNetCoreInstrumentation()
-        .AddHttpClientInstrumentation())
+        .AddHttpClientInstrumentation(options =>
+        {
+            options.FilterHttpRequestMessage = request => request.RequestUri?.Host is not
+                ("api.eia.gov" or "apps.bea.gov");
+        }))
     .WithMetrics(metrics => metrics
         .AddAspNetCoreInstrumentation()
         .AddHttpClientInstrumentation()
