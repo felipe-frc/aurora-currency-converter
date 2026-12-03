@@ -63,6 +63,19 @@ test.describe("Aurora FX 3.0 — Live Full-Stack Financial Homologation (Real Do
     expect(cmdText).not.toMatch(/460,62\s*BRL/i);
     expect(cmdText).not.toMatch(/452,44\s*BRL/i);
     expect(cmdText).toMatch(/pts/);
+    const ironRow = page.getByRole("heading", { name: /^Minério de Ferro/i }).first().locator("..");
+    await expect(ironRow).toContainText("/dmt");
+    await expect(ironRow).not.toContainText("dmtu");
+    await ironRow.click();
+    await expect(page.getByText("USD/dmt", { exact: false }).last()).toBeVisible();
+    const downloadEvent = page.waitForEvent("download");
+    await page.getByRole("button", { name: /Exportar CSV/i }).click();
+    const csvStream = await (await downloadEvent).createReadStream();
+    const csvChunks: Buffer[] = [];
+    for await (const chunk of csvStream!) csvChunks.push(Buffer.from(chunk));
+    const csv = Buffer.concat(csvChunks).toString("utf8");
+    expect(csv).toContain("USD/dmt");
+    expect(csv).not.toContain("dmtu");
 
     // 5. International Calendar: verify multi-country events + filters + timezone change
     await page.getByRole("link", { name: /^Calendário$/i }).click();
@@ -92,19 +105,37 @@ test.describe("Aurora FX 3.0 — Live Full-Stack Financial Homologation (Real Do
     const ciText = await page.locator("main").innerText();
     expect(ciText).not.toContain("25949.29 BRL");
 
-    // 2) Fixed Income
+    // 2) Dated fixed income with mixed brackets: independent Decimal reference (ACT/365F).
     await page.getByRole("tab", { name: /Renda Fixa/i }).click();
+    await page.getByRole("combobox", { name: "Indexador", exact: true }).selectOption("Prefixed");
+    await page.getByLabel("Data inicial (liquidação)", { exact: true }).fill("2025-01-01");
+    await page.getByLabel("Taxa / % CDI / Spread", { exact: true }).fill("12");
+    await page.getByLabel("Aporte mensal (R$)", { exact: true }).fill("500");
+    const fiEvent = page.waitForResponse((r) => r.url().endsWith("/calculators/fixed-income") && r.request().method() === "POST");
     await page.getByRole("button", { name: "Calcular" }).click();
-    await expect(page.getByText(/Saldo Líquido/i)).toBeVisible({ timeout: 15_000 });
+    const fi = await (await fiEvent).json();
+    expect(fi.netFinalBalance).toBe("25314.58");
+    expect(fi.estimatedTax).toBe("638.04");
+    expect(fi.lots.some((l: { taxRatePercent: string }) => Number(l.taxRatePercent) === 15)).toBe(true);
+    expect(fi.lots.some((l: { taxRatePercent: string }) => Number(l.taxRatePercent) === 22.5)).toBe(true);
+    expect(fi.evolution.at(-1).balance).toBe(fi.netFinalBalance);
+    await expect(page.getByText(/R\$\s*25\.314,58/).first()).toBeVisible();
+    await expect(page.getByText("Saldo Líquido", { exact: true })).toBeVisible({ timeout: 15_000 });
     await expect(page.getByText(/Meses decorridos/i).first()).toBeVisible();
 
     // 3) Compare Scenarios
     await page.getByRole("tab", { name: /Comparar Cenários/i }).click();
+    await page.getByLabel("Data inicial (liquidação)", { exact: true }).fill("2025-01-01");
+    await page.getByLabel("Aporte mensal (R$)", { exact: true }).fill("500");
+    const cmpEvent = page.waitForResponse((r) => r.url().endsWith("/calculators/compare-investments") && r.request().method() === "POST");
     await page.getByRole("button", { name: "Calcular" }).click();
+    const comparison = await (await cmpEvent).json();
+    expect(comparison.scenarios.map((s: { netFinalBalance: string }) => s.netFinalBalance)).toEqual(["38320.13", "38663.81", "37601.60"]);
     await expect(page.getByText(/LCI\/LCA 90% CDI/i)).toBeVisible({ timeout: 15_000 });
 
     // 4) Real IPCA Inflation Correction
     await page.getByRole("tab", { name: /Inflação/i }).click();
+    await page.getByLabel("Data final", { exact: true }).fill("2025-12-01");
     await page.getByRole("button", { name: "Calcular" }).click();
     await expect(page.getByText(/Valor Corrigido \(IPCA\)/i)).toBeVisible({ timeout: 20_000 });
 
@@ -143,10 +174,14 @@ test.describe("Aurora FX 3.0 — Live Full-Stack Financial Homologation (Real Do
     await page.goto("/markets/indices");
     await expect(page.getByText(/FOREXCOM/i).first()).toBeVisible();
 
-    // 10. Crypto: CoinGecko live formatted prices + compact volume/mcap + mandatory attribution link + NO CSV export
+    // 10. Crypto remains display-only: restricted JSON/history cannot be reused or exported.
     await page.goto("/markets/crypto");
-    await expect(page.getByText("BTC").first()).toBeVisible({ timeout: 25_000 });
-    await expect(page.getByText(/Data provided by CoinGecko/i).first()).toBeVisible();
+    await expect(page.getByText(/CoinGecko Demo: JSON/i)).toBeVisible({ timeout: 25_000 });
+    const crypto = await page.request.get("http://localhost:8080/api/v1/markets/crypto");
+    const cryptoData = await crypto.json();
+    expect(cryptoData.isAvailable).toBe(false);
+    expect(cryptoData.items).toEqual([]);
+    expect(cryptoData.provider.configurationState).toBe("LicenseRestricted");
     await expect(page.getByRole("button", { name: /Exportar CSV/i })).toHaveCount(0);
 
     // 11. Favorite BTC and verify persistence across reload on /favorites
@@ -178,4 +213,32 @@ test.describe("Aurora FX 3.0 — Live Full-Stack Financial Homologation (Real Do
 
     expect(pageErrors).toEqual([]);
   });
+  test("Short-term IOF and per-lot net result remain usable on mobile in English", async ({ page }, testInfo) => {
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.goto("/calculators");
+    await page.locator('button[aria-label*="idioma" i]').click();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByRole("tab", { name: /Fixed Income/i }).click();
+    await page.getByRole("combobox", { name: "Product type", exact: true }).selectOption("Prefixed");
+    await page.getByLabel("Start date (settlement)", { exact: true }).fill("2025-01-01");
+    await page.getByLabel("Redemption (optional, within horizon)", { exact: true }).fill("2025-01-16");
+    await page.getByRole("spinbutton", { name: "Term (months)", exact: true }).fill("1");
+    await page.getByLabel("Rate / % CDI / Spread", { exact: true }).fill("12");
+    const responseEvent = page.waitForResponse((r) => r.url().endsWith("/calculators/fixed-income") && r.request().method() === "POST");
+    await page.getByRole("button", { name: "Calculate", exact: true }).click();
+    const result = await (await responseEvent).json();
+    expect(result.estimatedIof).toBe("23.34");
+    expect(result.estimatedTax).toBe("5.25");
+    expect(result.netFinalBalance).toBe("10018.09");
+    await expect(page.getByText(/10,018.09/).first()).toBeVisible();
+    await page.getByText("Applications and taxes by lot", { exact: true }).click();
+    await expect(page.getByRole("cell", { name: "15", exact: true })).toBeVisible();
+    await page.locator('button[aria-label*="theme" i]').click();
+    await expect(page.locator("html")).toHaveClass(/light/);
+    if (process.env.AURORA_E2E_CAPTURE === "1")
+      await page.screenshot({ path: testInfo.outputPath("fixed-income-mobile.png"), fullPage: true });
+    expect(errors).toEqual([]);
+  });
+
 });

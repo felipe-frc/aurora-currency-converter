@@ -305,7 +305,23 @@ export interface FixedIncomeResponse {
   productType: string;
   currency: string;
   months: number;
-  approximateDays: number;
+  calendarDays: number;
+  startDate: string;
+  redemptionDate: string;
+  estimatedIof: string;
+  lots: Array<{
+    applicationDate: string;
+    holdingDays: number;
+    principal: string;
+    grossInterest: string;
+    fees: string;
+    taxableGain: string;
+    taxRatePercent: string;
+    incomeTax: string;
+    iof: string;
+    netInterest: string;
+    netBalance: string;
+  }>;
   effectiveGrossAnnualRatePercent: string;
   appliedTaxRatePercent: string;
   totalContributed: string;

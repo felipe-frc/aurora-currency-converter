@@ -481,6 +481,8 @@ public static class PlatformEndpoints
 
     private static FixedIncomeSimulationInput MapFixedIncomeInput(FixedIncomeRequestDto req)
     {
+        if (req is null || req.Contributions?.Any(c => c is null) == true)
+            throw new DomainException("invalid_request_payload", "Scenario and dated contributions cannot be null.");
         if (!Enum.TryParse<FixedIncomeType>(req.ProductType, ignoreCase: true, out var productType))
         {
             throw new DomainException("invalid_product_type", "ProductType must be 'Prefixed', 'PostFixedCdi', or 'InflationLinked'.");
@@ -492,6 +494,10 @@ public static class PlatformEndpoints
         }
 
         var currency = CurrencyCode.Parse(string.IsNullOrWhiteSpace(req.Currency) ? "BRL" : req.Currency);
+        if (!Enum.TryParse<ContributionTiming>(req.ContributionTiming ?? "EndOfPeriod", true, out var timing) || !Enum.IsDefined(timing))
+            throw new DomainException("invalid_contribution_timing", "Use BeginningOfPeriod or EndOfPeriod.");
+        if (!Enum.TryParse<FixedIncomeInstrument>(req.Instrument, true, out var instrument) || !Enum.IsDefined(instrument))
+            throw new DomainException("invalid_product_type", "Use Custom, Cdb, Lci, Lca or Treasury.");
         return new FixedIncomeSimulationInput(
             req.Label,
             productType,
@@ -503,7 +509,10 @@ public static class PlatformEndpoints
             req.AnnualInflationRatePercent,
             taxRegime,
             req.CustomTaxRatePercent,
-            req.AnnualFeePercent);
+            req.AnnualFeePercent,
+            req.StartDate, req.RedemptionDate, timing,
+            req.Contributions?.Select(c => new DatedContribution(c.Date, c.Amount)).ToArray(),
+            instrument, req.ApplyIof);
     }
 
     private static FixedIncomeResponseDto MapFixedIncomeResponse(FixedIncomeSimulationResult res)
@@ -514,7 +523,7 @@ public static class PlatformEndpoints
             res.ProductType.ToString(),
             res.NetFinalBalance.Currency.Value,
             res.Months,
-            res.ApproximateDays,
+            res.CalendarDays,
             DecimalFormatting.FormatIndicator(res.EffectiveGrossAnnualRatePercent),
             DecimalFormatting.FormatIndicator(res.AppliedTaxRatePercent),
             DecimalFormatting.FormatMonetary(res.TotalContributed.Amount, minor),
@@ -523,7 +532,7 @@ public static class PlatformEndpoints
             DecimalFormatting.FormatMonetary(res.EstimatedTax.Amount, minor),
             DecimalFormatting.FormatMonetary(res.EstimatedFees.Amount, minor),
             DecimalFormatting.FormatMonetary(res.NetFinalBalance.Amount, minor),
-            DecimalFormatting.FormatMonetary(res.NetInterest.Amount, minor),
+            DecimalFormatting.FormatMonetary(res.NetInterest, minor),
             DecimalFormatting.FormatIndicator(res.GrossReturnPercent),
             DecimalFormatting.FormatIndicator(res.NetReturnPercent),
             res.Evolution.Select(p => new EvolutionPointDto(
@@ -531,7 +540,21 @@ public static class PlatformEndpoints
                 DecimalFormatting.FormatMonetary(p.TotalContributed, minor),
                 DecimalFormatting.FormatMonetary(p.AccumulatedInterest, minor),
                 DecimalFormatting.FormatMonetary(p.Balance, minor))).ToArray(),
-            res.MethodologyNote);
+            res.MethodologyNote,
+            res.StartDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            res.RedemptionDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            DecimalFormatting.FormatMonetary(res.EstimatedIof.Amount, minor),
+            res.Lots.Select(l => new FixedIncomeLotDto(
+                l.ApplicationDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), l.HoldingDays,
+                DecimalFormatting.FormatMonetary(l.Principal, minor),
+                DecimalFormatting.FormatMonetary(l.GrossInterest, minor),
+                DecimalFormatting.FormatMonetary(l.Fees, minor),
+                DecimalFormatting.FormatMonetary(l.TaxableGain, minor),
+                DecimalFormatting.FormatIndicator(l.TaxRatePercent),
+                DecimalFormatting.FormatMonetary(l.IncomeTax, minor),
+                DecimalFormatting.FormatMonetary(l.Iof, minor),
+                DecimalFormatting.FormatMonetary(l.NetInterest, minor),
+                DecimalFormatting.FormatMonetary(l.NetBalance, minor))).ToArray());
     }
 
     private static ProviderGovernanceDto MapProvider(ProviderGovernanceInfo p) =>

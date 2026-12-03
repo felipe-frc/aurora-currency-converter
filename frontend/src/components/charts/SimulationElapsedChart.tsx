@@ -114,9 +114,10 @@ export function SimulationElapsedChart({
         </div>
       )}
 
+      <div className="overflow-x-auto" tabIndex={0} role="region" aria-label={isPt ? "Gráfico com rolagem horizontal" : "Horizontally scrollable chart"}>
       <svg
         viewBox={`0 0 ${width} ${height}`}
-        className="w-full h-auto select-none"
+        className="w-full min-w-[760px] h-auto select-none"
         role="img"
         aria-label={title}
         onMouseLeave={() => setHoverIdx(null)}
@@ -226,6 +227,7 @@ export function SimulationElapsedChart({
           />
         )}
       </svg>
+      </div>
     </div>
   );
 }

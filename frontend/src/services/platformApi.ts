@@ -139,6 +139,12 @@ export interface FixedIncomeCalculationInput {
   taxRegime: "BrazilRegressiveIr" | "Exempt" | "Custom";
   customTaxRatePercent?: number | null;
   annualFeePercent: string;
+  startDate?: string;
+  redemptionDate?: string;
+  contributionTiming?: "EndOfPeriod" | "BeginningOfPeriod";
+  contributions?: Array<{ date: string; amount: string }>;
+  instrument?: "Custom" | "Cdb" | "Lci" | "Lca" | "Treasury";
+  applyIof?: boolean;
 }
 
 export const platformApi = {

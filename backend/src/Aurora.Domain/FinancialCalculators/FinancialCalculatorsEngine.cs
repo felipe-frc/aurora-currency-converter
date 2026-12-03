@@ -58,7 +58,20 @@ public sealed record FixedIncomeSimulationInput(
     decimal? AnnualInflationRatePercent,
     FixedIncomeTaxRegime TaxRegime,
     decimal? CustomTaxRatePercent,
-    decimal AnnualFeePercent);
+    decimal AnnualFeePercent,
+    DateOnly? StartDate = null,
+    DateOnly? RedemptionDate = null,
+    ContributionTiming ContributionTiming = ContributionTiming.EndOfPeriod,
+    IReadOnlyList<DatedContribution>? Contributions = null,
+    FixedIncomeInstrument Instrument = FixedIncomeInstrument.Custom,
+    bool ApplyIof = true);
+
+public sealed record DatedContribution(DateOnly Date, decimal Amount);
+
+public sealed record FixedIncomeLotResult(
+    DateOnly ApplicationDate, int HoldingDays, decimal Principal, decimal GrossInterest,
+    decimal Fees, decimal TaxableGain, decimal TaxRatePercent, decimal IncomeTax,
+    decimal Iof, decimal NetInterest, decimal NetBalance);
 
 public sealed record FixedIncomeSimulationResult(
     string Label,
@@ -66,7 +79,7 @@ public sealed record FixedIncomeSimulationResult(
     Money InitialPrincipal,
     Money MonthlyContribution,
     int Months,
-    int ApproximateDays,
+    int CalendarDays,
     decimal EffectiveGrossAnnualRatePercent,
     decimal AppliedTaxRatePercent,
     Money TotalContributed,
@@ -75,11 +88,15 @@ public sealed record FixedIncomeSimulationResult(
     Money EstimatedTax,
     Money EstimatedFees,
     Money NetFinalBalance,
-    Money NetInterest,
+    decimal NetInterest,
     decimal GrossReturnPercent,
     decimal NetReturnPercent,
     IReadOnlyList<EvolutionPoint> Evolution,
-    string MethodologyNote);
+    string MethodologyNote,
+    DateOnly StartDate,
+    DateOnly RedemptionDate,
+    Money EstimatedIof,
+    IReadOnlyList<FixedIncomeLotResult> Lots);
 
 public sealed record InflationPeriodPoint(
     DateOnly ReferenceDate,
@@ -153,6 +170,8 @@ public static class FinancialCalculatorsEngine
         {
             throw new DomainException("invalid_rate", "Rate percent must be between 0 and 10,000.");
         }
+        if (!Enum.IsDefined(ratePeriodicity) || !Enum.IsDefined(contributionTiming))
+            throw new DomainException("invalid_rate", "Unsupported periodicity or contribution timing.");
 
         decimal monthlyRate;
         decimal annualRate;
@@ -161,14 +180,14 @@ public static class FinancialCalculatorsEngine
             annualRate = ratePercent;
             monthlyRate = ratePercent == 0m
                 ? 0m
-                : (decimal)(Math.Pow(1.0 + ((double)ratePercent / 100.0), 1.0 / 12.0) - 1.0);
+                : FinancialMath.Root(1m + ratePercent / 100m, 12) - 1m;
         }
         else
         {
             monthlyRate = ratePercent / 100m;
             annualRate = ratePercent == 0m
                 ? 0m
-                : (decimal)((Math.Pow(1.0 + (double)monthlyRate, 12.0) - 1.0) * 100.0);
+                : (FinancialMath.Pow(1m + monthlyRate, 12) - 1m) * 100m;
         }
 
         var currency = initialPrincipal.Currency;
@@ -222,124 +241,130 @@ public static class FinancialCalculatorsEngine
 
     public static FixedIncomeSimulationResult SimulateFixedIncome(FixedIncomeSimulationInput input)
     {
-        if (string.IsNullOrWhiteSpace(input.Label))
-        {
-            throw new DomainException("invalid_label", "Scenario label is required.");
-        }
+        if (string.IsNullOrWhiteSpace(input.Label) || input.Label.Length > 120)
+            throw new DomainException("invalid_label", "Scenario label must contain 1 to 120 characters.");
+        if (input.Months is < 1 or > MaxMonths)
+            throw new DomainException("invalid_period", $"Term must contain 1 to {MaxMonths} months.");
+        if (input.InitialPrincipal.Currency != input.MonthlyContribution.Currency)
+            throw new DomainException("currency_mismatch", "Principal and contribution currencies must match.");
+        if (!Enum.IsDefined(input.ContributionTiming))
+            throw new DomainException("invalid_contribution_timing", "Unsupported contribution timing.");
+        if (input.AnnualFeePercent is < 0m or > 50m)
+            throw new DomainException("invalid_fee", "Annual fee must be between 0 and 50%.");
+        if (input.RatePercent is < 0m or > 10_000m)
+            throw new DomainException("invalid_rate", "Rate must be between 0 and 10,000%.");
+        FixedIncomeTaxPolicy.Validate(input);
+        var minor = Iso4217Catalog.GetMinorUnits(input.InitialPrincipal.Currency);
+        if (decimal.Round(input.InitialPrincipal.Amount, minor) != input.InitialPrincipal.Amount ||
+            decimal.Round(input.MonthlyContribution.Amount, minor) != input.MonthlyContribution.Amount)
+            throw new DomainException("invalid_amount", "Deposit amounts must respect the currency minor units.");
 
-        if (input.AnnualFeePercent < 0m || input.AnnualFeePercent > 50m)
-        {
-            throw new DomainException("invalid_fee", "Annual fee percent must be between 0 and 50.");
-        }
+        var start = input.StartDate ?? throw new DomainException("missing_start_date", "An effective start date is required.");
+        if (start.Year < 2005 || start.Year > 9999 - 101)
+            throw new DomainException("invalid_date_range", "Start date is outside the supported tax/calendar range.");
+        var redemption = input.RedemptionDate ?? start.AddMonths(input.Months);
+        if (redemption <= start || redemption > start.AddMonths(input.Months))
+            throw new DomainException("invalid_date_range", "Redemption must follow start and be within the supplied monthly horizon.");
+        if (input.Contributions is { Count: > MaxMonths } || input.Contributions is not null && input.MonthlyContribution.Amount != 0m)
+            throw new DomainException("invalid_contributions", "Use either a monthly amount or at most 1200 dated contributions.");
 
-        var grossAnnualRate = input.ProductType switch
+        var annual = input.ProductType switch
         {
             FixedIncomeType.Prefixed => input.RatePercent,
             FixedIncomeType.PostFixedCdi => CalculateCdiEffectiveAnnualRate(input.RatePercent, input.BenchmarkAnnualRatePercent),
             FixedIncomeType.InflationLinked => CalculateInflationLinkedAnnualRate(input.RatePercent, input.AnnualInflationRatePercent),
-            _ => throw new DomainException("invalid_product_type", "Unsupported fixed income product type."),
+            _ => throw new DomainException("invalid_product_type", "Unsupported indexation."),
         };
-
-        if (grossAnnualRate < 0m || grossAnnualRate > 10_000m)
+        if (annual is < 0m or > 10_000m)
+            throw new DomainException("invalid_rate", "Derived annual effective rate must be between 0 and 10,000%.");
+        var dailyFactor = FinancialMath.Root(1m + annual / 100m, 365);
+        var deposits = new List<DatedContribution> { new(start, input.InitialPrincipal.Amount) };
+        if (input.Contributions is not null)
         {
-            throw new DomainException("invalid_rate", "Derived annual rate must be between 0 and 10,000%.");
-        }
-
-        var grossCompound = CalculateCompoundInterest(
-            input.InitialPrincipal,
-            input.MonthlyContribution,
-            grossAnnualRate,
-            RatePeriodicity.Annual,
-            input.Months);
-
-        var currency = input.InitialPrincipal.Currency;
-        var minorUnits = Iso4217Catalog.GetMinorUnits(currency);
-
-        IReadOnlyList<EvolutionPoint> afterFeeEvolution;
-        decimal afterFeeFinalRaw;
-        if (input.AnnualFeePercent == 0m)
-        {
-            afterFeeEvolution = grossCompound.Evolution;
-            afterFeeFinalRaw = grossCompound.FinalBalance.Amount;
-        }
-        else
-        {
-            var monthlyGrossRate = grossAnnualRate == 0m
-                ? 0m
-                : (decimal)(Math.Pow(1.0 + ((double)grossAnnualRate / 100.0), 1.0 / 12.0) - 1.0);
-            var monthlyFeeRate = (decimal)(1.0 - Math.Pow(1.0 - ((double)input.AnnualFeePercent / 100.0), 1.0 / 12.0));
-
-            var evolution = new List<EvolutionPoint>(input.Months + 1)
+            foreach (var contribution in input.Contributions)
             {
-                new(0, decimal.Round(input.InitialPrincipal.Amount, minorUnits, MidpointRounding.ToEven), 0m, decimal.Round(input.InitialPrincipal.Amount, minorUnits, MidpointRounding.ToEven)),
-            };
-
-            var balance = input.InitialPrincipal.Amount;
-            var contributed = input.InitialPrincipal.Amount;
-            for (var m = 1; m <= input.Months; m++)
-            {
-                var afterYield = checked(balance * (1m + monthlyGrossRate));
-                var afterFee = checked(afterYield * (1m - monthlyFeeRate));
-                balance = checked(Math.Max(0m, afterFee) + input.MonthlyContribution.Amount);
-                contributed = checked(contributed + input.MonthlyContribution.Amount);
-
-                if (balance > Money.MaxMonetaryAmount)
-                {
-                    throw new DomainException("amount_overflow", "Projected fixed-income balance exceeded maximum supported amount.");
-                }
-
-                var roundedBalance = decimal.Round(balance, minorUnits, MidpointRounding.ToEven);
-                var roundedContributed = decimal.Round(contributed, minorUnits, MidpointRounding.ToEven);
-                evolution.Add(new EvolutionPoint(m, roundedContributed, roundedBalance - roundedContributed, roundedBalance));
+                if (contribution is null || contribution.Date < start || contribution.Date > redemption || contribution.Amount < 0m || contribution.Amount > Money.MaxMonetaryAmount || decimal.Round(contribution.Amount, minor) != contribution.Amount)
+                    throw new DomainException("invalid_contributions", "Contribution date/amount is outside the simulation range.");
+                deposits.Add(contribution);
             }
+        }
+        else if (input.MonthlyContribution.Amount > 0m)
+        {
+            for (var m = 0; m < input.Months; m++)
+            {
+                var date = start.AddMonths(m + (input.ContributionTiming == ContributionTiming.EndOfPeriod ? 1 : 0));
+                if (date <= redemption) deposits.Add(new(date, input.MonthlyContribution.Amount));
+            }
+        }
+        deposits = deposits.OrderBy(d => d.Date).ToList();
+        var currency = input.InitialPrincipal.Currency;
+        decimal Round(decimal amount) => decimal.Round(amount, minor, MidpointRounding.ToEven);
 
-            afterFeeEvolution = evolution;
-            afterFeeFinalRaw = balance;
+        FixedIncomeLotResult Evaluate(DatedContribution deposit, DateOnly date)
+        {
+            var days = date.DayNumber - deposit.Date.DayNumber;
+            var factor = deposit.Amount == 0m ? 1m : FinancialMath.Pow(dailyFactor, days);
+            if (deposit.Amount > 0m && factor > Money.MaxMonetaryAmount / deposit.Amount)
+                throw new DomainException("amount_overflow", "Projected balance exceeds the supported amount.");
+            // Each lot settles independently to currency precision before withholding taxes.
+            var gross = Round(deposit.Amount * factor);
+            if (gross > Money.MaxMonetaryAmount)
+                throw new DomainException("amount_overflow", "Projected balance exceeds the supported amount.");
+            var gain = gross - deposit.Amount;
+            // Custody approximation: daily opening gross balance, ACT/365F, paid on redemption.
+            // Fees are not subtracted from the statutory IR base (Treasury/CDB).
+            var balanceDays = dailyFactor == 1m ? days : (factor - 1m) / (dailyFactor - 1m);
+            var fees = Round(deposit.Amount * (input.AnnualFeePercent / 100m / 365m) * balanceDays);
+            var iofRate = input.ApplyIof && input.TaxRegime != FixedIncomeTaxRegime.Exempt
+                ? FixedIncomeTaxPolicy.IofPercent(days) : 0m;
+            var iof = Round(Math.Max(0m, gain) * iofRate / 100m);
+            var taxable = Math.Max(0m, gain - iof);
+            var rate = FixedIncomeTaxPolicy.IncomeTaxPercent(input.TaxRegime, days, input.CustomTaxRatePercent);
+            var ir = Round(taxable * rate / 100m);
+            var net = Round(gross - fees - iof - ir);
+            if (net < 0m)
+                throw new DomainException("invalid_fee", "Accumulated fees and taxes exhaust the lot balance; reduce fee or horizon.");
+            return new(deposit.Date, days, deposit.Amount, gain, fees, taxable, rate, ir, iof, net - deposit.Amount, net);
         }
 
-        var afterFeeBalanceMoney = new Money(afterFeeFinalRaw, currency).RoundToCurrency();
-        var feesAmount = Math.Max(0m, grossCompound.FinalBalance.Amount - afterFeeBalanceMoney.Amount);
-        var feesMoney = new Money(feesAmount, currency).RoundToCurrency();
-
-        var approxDays = input.Months * 30;
-        var taxRatePercent = ResolveTaxRatePercent(input.TaxRegime, approxDays, input.CustomTaxRatePercent);
-        var taxableGain = Math.Max(0m, afterFeeBalanceMoney.Amount - grossCompound.TotalContributed.Amount);
-        var taxAmount = taxableGain * (taxRatePercent / 100m);
-        var taxMoney = new Money(taxAmount, currency).RoundToCurrency();
-
-        var netBalanceAmount = Math.Max(0m, afterFeeBalanceMoney.Amount - taxMoney.Amount);
-        var netBalance = new Money(netBalanceAmount, currency).RoundToCurrency();
-        var netGainRaw = netBalance.Amount - grossCompound.TotalContributed.Amount;
-        var netInterest = new Money(Math.Max(0m, netGainRaw), currency).RoundToCurrency();
-
-        var grossReturnPercent = grossCompound.TotalContributed.Amount > 0m
-            ? decimal.Round((grossCompound.TotalInterest.Amount / grossCompound.TotalContributed.Amount) * 100m, 4, MidpointRounding.ToEven)
-            : 0m;
-
-        var netReturnPercent = grossCompound.TotalContributed.Amount > 0m
-            ? decimal.Round((netGainRaw / grossCompound.TotalContributed.Amount) * 100m, 4, MidpointRounding.ToEven)
-            : 0m;
-
-        return new FixedIncomeSimulationResult(
-            input.Label.Trim(),
-            input.ProductType,
-            grossCompound.InitialPrincipal,
-            grossCompound.MonthlyContribution,
-            input.Months,
-            approxDays,
-            decimal.Round(grossAnnualRate, 4, MidpointRounding.ToEven),
-            decimal.Round(taxRatePercent, 4, MidpointRounding.ToEven),
-            grossCompound.TotalContributed,
-            grossCompound.FinalBalance,
-            grossCompound.TotalInterest,
-            taxMoney,
-            feesMoney,
-            netBalance,
-            netInterest,
-            grossReturnPercent,
-            netReturnPercent,
-            afterFeeEvolution,
-            "Simulated fixed-income projection. Brazil regressive IR table (Lei 11.033/2004: 22.5% <=180d, 20% 181-360d, 17.5% 361-720d, 15% >720d) applied over approximate calendar days (months * 30). Annual custody/admin fees are deducted directly from balance even if they exceed gross yield. Not investment advice.");
+        var evolution = new List<EvolutionPoint>();
+        for (var m = 0; m <= input.Months; m++)
+        {
+            var date = start.AddMonths(m);
+            if (date > redemption) date = redemption;
+            var pointLots = deposits.Where(d => d.Date <= date).Select(d => Evaluate(d, date)).ToArray();
+            var principal = Round(pointLots.Sum(l => l.Principal));
+            var net = Round(pointLots.Sum(l => l.NetBalance));
+            if (principal > Money.MaxMonetaryAmount || net > Money.MaxMonetaryAmount)
+                throw new DomainException("amount_overflow", "Consolidated balance exceeds the supported amount.");
+            evolution.Add(new(m, principal, net - principal, net));
+            if (date == redemption) break;
+        }
+        var lots = deposits.Select(d => Evaluate(d, redemption)).ToArray();
+        var contributed = Round(lots.Sum(l => l.Principal));
+        var grossBalance = Round(lots.Sum(l => l.Principal + l.GrossInterest));
+        var incomeTax = lots.Sum(l => l.IncomeTax);
+        var iofTotal = lots.Sum(l => l.Iof);
+        var feesTotal = Round(lots.Sum(l => l.Fees));
+        // Reconcile displayed components. The final graph point uses this same settlement amount.
+        var netBalance = grossBalance - incomeTax - iofTotal - feesTotal;
+        var grossInterest = grossBalance - contributed;
+        var netInterest = netBalance - contributed;
+        evolution[^1] = evolution[^1] with { Balance = netBalance, AccumulatedInterest = netInterest };
+        var totalTaxable = lots.Sum(l => l.TaxableGain);
+        var effectiveTax = totalTaxable == 0m ? 0m : lots.Sum(l => l.TaxableGain * l.TaxRatePercent) / totalTaxable;
+        return new(input.Label.Trim(), input.ProductType, input.InitialPrincipal.RoundToCurrency(), input.MonthlyContribution.RoundToCurrency(),
+            evolution.Count - 1, redemption.DayNumber - start.DayNumber, decimal.Round(annual, 6), decimal.Round(effectiveTax, 6),
+            new Money(contributed, currency), new Money(grossBalance, currency), new Money(grossInterest, currency),
+            new Money(incomeTax, currency), new Money(feesTotal, currency), new Money(netBalance, currency), netInterest,
+            contributed == 0m ? 0m : decimal.Round(grossInterest / contributed * 100m, 4),
+            contributed == 0m ? 0m : decimal.Round(netInterest / contributed * 100m, 4), evolution,
+            "Simulation for a Brazilian resident individual, single redemption, no coupons/come-cotas or mark-to-market. " +
+            "Effective annual constant rates; ACT/365F calendar-day projection (leap days included). CDI percentage is applied to the equivalent 252-business-day daily rate, then annualized; calendar projection is an approximation, not an actual daily CDI path. " +
+            "Monthly deposits use start.AddMonths(n), clamped to month end; explicit dated deposits replace the monthly schedule. Each lot has actual holding days, IOF before IR, and its own tax bracket. " +
+            "Custody/admin fee accrues on daily opening gross balance at annual fee/365, paid at redemption and not deducted from IR base. LCI/LCA exemptions apply to resident individuals; liquidity/minimum maturity must be checked with issuer. " +
+            "Net evolution assumes redemption at each point. Applied tax rate is gain-weighted, not a rate common to all lots. Rules verified 2026-12-03 (Lei 11.033/2004; Decreto 6.306/2007); future dates assume unchanged rules. Not a guaranteed return.",
+            start, redemption, new Money(iofTotal, currency), lots);
     }
 
     public static InflationCorrectionResult CalculateInflationCorrection(
@@ -501,6 +526,13 @@ public static class FinancialCalculatorsEngine
         }
 
         var results = scenarios.Select(SimulateFixedIncome).ToArray();
+        var first = scenarios[0];
+        if (scenarios.Any(s => s.InitialPrincipal != first.InitialPrincipal || s.MonthlyContribution != first.MonthlyContribution ||
+            s.Months != first.Months || s.StartDate != first.StartDate || s.RedemptionDate != first.RedemptionDate ||
+            s.ContributionTiming != first.ContributionTiming || !(s.Contributions ?? []).SequenceEqual(first.Contributions ?? [])))
+            throw new DomainException("incompatible_comparison", "Compare identical cash flows, currencies and dates so the highest net balance is meaningful.");
+        if (results.Select(r => r.Label).Distinct(StringComparer.OrdinalIgnoreCase).Count() != results.Length)
+            throw new DomainException("invalid_label", "Comparison labels must be distinct.");
         var best = results.OrderByDescending(r => r.NetFinalBalance.Amount).First();
 
         return new InvestmentComparisonResult(
@@ -516,12 +548,16 @@ public static class FinancialCalculatorsEngine
             throw new DomainException("missing_benchmark", "Benchmark annual CDI rate percent is required for post-fixed CDI simulations.");
         }
 
-        return benchmarkAnnualRatePercent.Value * (cdiPercentageOfBenchmark / 100m);
+        if (benchmarkAnnualRatePercent > 10_000m)
+            throw new DomainException("invalid_rate", "Benchmark exceeds 10,000%.");
+        if (cdiPercentageOfBenchmark == 100m) return benchmarkAnnualRatePercent.Value;
+        var daily = FinancialMath.Root(1m + benchmarkAnnualRatePercent.Value / 100m, 252) - 1m;
+        return (FinancialMath.Pow(1m + daily * cdiPercentageOfBenchmark / 100m, 252) - 1m) * 100m;
     }
 
     private static decimal CalculateInflationLinkedAnnualRate(decimal realSpreadPercent, decimal? annualInflationRatePercent)
     {
-        if (annualInflationRatePercent is null || annualInflationRatePercent <= -100m)
+        if (annualInflationRatePercent is null || annualInflationRatePercent <= -100m || annualInflationRatePercent > 10_000m)
         {
             throw new DomainException("missing_inflation", "Expected annual inflation rate percent is required for inflation-linked simulations.");
         }
@@ -530,20 +566,4 @@ public static class FinancialCalculatorsEngine
         return combined * 100m;
     }
 
-    private static decimal ResolveTaxRatePercent(FixedIncomeTaxRegime regime, int approxDays, decimal? customTaxRatePercent) =>
-        regime switch
-        {
-            FixedIncomeTaxRegime.Exempt => 0m,
-            FixedIncomeTaxRegime.BrazilRegressiveIr => approxDays switch
-            {
-                <= 180 => 22.5m,
-                <= 360 => 20.0m,
-                <= 720 => 17.5m,
-                _ => 15.0m,
-            },
-            FixedIncomeTaxRegime.Custom => customTaxRatePercent is >= 0m and <= 100m
-                ? customTaxRatePercent.Value
-                : throw new DomainException("invalid_tax", "Custom tax rate percent must be between 0 and 100."),
-            _ => throw new DomainException("invalid_tax_regime", "Unsupported tax regime."),
-        };
 }

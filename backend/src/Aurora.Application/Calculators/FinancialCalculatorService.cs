@@ -39,10 +39,14 @@ public sealed class FinancialCalculatorService
     }
 
     public FixedIncomeSimulationResult SimulateFixedIncome(FixedIncomeSimulationInput input) =>
-        FinancialCalculatorsEngine.SimulateFixedIncome(input);
+        FinancialCalculatorsEngine.SimulateFixedIncome(WithEffectiveStart(input));
 
     public InvestmentComparisonResult CompareInvestments(IReadOnlyList<FixedIncomeSimulationInput> scenarios) =>
-        FinancialCalculatorsEngine.CompareInvestments(scenarios);
+        FinancialCalculatorsEngine.CompareInvestments(scenarios.Select(WithEffectiveStart).ToArray());
+
+    private static FixedIncomeSimulationInput WithEffectiveStart(FixedIncomeSimulationInput input) =>
+        input with { StartDate = input.StartDate ?? DateOnly.FromDateTime(
+            TimeZoneInfo.ConvertTimeBySystemTimeZoneId(DateTimeOffset.UtcNow, "America/Sao_Paulo").DateTime) };
 
     public RealReturnResult CalculateRealReturn(decimal nominalReturnPercent, decimal inflationPercent) =>
         FinancialCalculatorsEngine.CalculateRealReturn(nominalReturnPercent, inflationPercent);
@@ -66,6 +70,8 @@ public sealed class FinancialCalculatorService
 
         var currency = CurrencyCode.Parse(currencyCode);
         var allPoints = new List<(DateOnly ReferenceDate, decimal Value)>();
+        var expectedStartMonth = new DateOnly(startDate.Year, startDate.Month, 1);
+        var expectedEndMonth = new DateOnly(endDate.Year, endDate.Month, 1);
         var page = 1;
         string providerName = "BCB/SGS";
 
@@ -73,8 +79,8 @@ public sealed class FinancialCalculatorService
         {
             var history = await _economicIndicatorService.GetIndicatorHistoryAsync(
                 "BR_IPCA_MONTHLY",
-                startDate,
-                endDate,
+                expectedStartMonth,
+                expectedEndMonth,
                 page: page,
                 pageSize: 120,
                 cancellationToken);
@@ -100,13 +106,12 @@ public sealed class FinancialCalculatorService
             .ToArray();
 
         // Validate that the requested monthly window is covered without missing start or internal gaps
-        var expectedStartMonth = new DateOnly(startDate.Year, startDate.Month, 1);
         var actualStartMonth = new DateOnly(ordered[0].ReferenceDate.Year, ordered[0].ReferenceDate.Month, 1);
-        if (actualStartMonth > expectedStartMonth.AddMonths(1))
+        if (actualStartMonth != expectedStartMonth || ordered[^1].ReferenceDate != expectedEndMonth)
         {
             throw new DomainException(
                 "incomplete_inflation_coverage",
-                $"Official IPCA coverage starts at {ordered[0].ReferenceDate:yyyy-MM-dd}, missing requested start period {startDate:yyyy-MM-dd}.");
+                $"Official IPCA coverage {ordered[0].ReferenceDate:yyyy-MM-dd} to {ordered[^1].ReferenceDate:yyyy-MM-dd} does not cover every requested month ({expectedStartMonth:yyyy-MM-dd} to {expectedEndMonth:yyyy-MM-dd}). Unpublished months cannot be projected as official data.");
         }
 
         for (var i = 1; i < ordered.Length; i++)

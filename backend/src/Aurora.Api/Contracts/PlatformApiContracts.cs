@@ -186,14 +186,27 @@ public sealed record FixedIncomeRequestDto(
     decimal? AnnualInflationRatePercent,
     string TaxRegime,
     decimal? CustomTaxRatePercent,
-    [property: JsonConverter(typeof(FlexibleDecimalJsonConverter))] decimal AnnualFeePercent);
+    [property: JsonConverter(typeof(FlexibleDecimalJsonConverter))] decimal AnnualFeePercent,
+    DateOnly? StartDate = null,
+    DateOnly? RedemptionDate = null,
+    string? ContributionTiming = null,
+    IReadOnlyList<DatedContributionDto>? Contributions = null,
+    string Instrument = "Custom",
+    bool ApplyIof = true);
+
+public sealed record DatedContributionDto(DateOnly Date,
+    [property: JsonConverter(typeof(FlexibleDecimalJsonConverter))] decimal Amount);
+
+public sealed record FixedIncomeLotDto(string ApplicationDate, int HoldingDays, string Principal,
+    string GrossInterest, string Fees, string TaxableGain, string TaxRatePercent,
+    string IncomeTax, string Iof, string NetInterest, string NetBalance);
 
 public sealed record FixedIncomeResponseDto(
     string Label,
     string ProductType,
     string Currency,
     int Months,
-    int ApproximateDays,
+    int CalendarDays,
     string EffectiveGrossAnnualRatePercent,
     string AppliedTaxRatePercent,
     string TotalContributed,
@@ -206,7 +219,11 @@ public sealed record FixedIncomeResponseDto(
     string GrossReturnPercent,
     string NetReturnPercent,
     IReadOnlyList<EvolutionPointDto> Evolution,
-    string MethodologyNote);
+    string MethodologyNote,
+    string StartDate,
+    string RedemptionDate,
+    string EstimatedIof,
+    IReadOnlyList<FixedIncomeLotDto> Lots);
 
 public sealed record InflationCorrectionRequestDto(
     [property: JsonConverter(typeof(FlexibleDecimalJsonConverter))] decimal Amount,

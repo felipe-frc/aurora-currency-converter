@@ -135,6 +135,7 @@ public sealed class FakeEconomicIndicatorProvider : IEconomicIndicatorProvider
     public IReadOnlyCollection<EconomicSeriesDescriptor> SupportedSeries { get; } =
     [
         new("BR_SELIC_TARGET", "432", "BR", "Taxa Selic Meta", "Selic Target Rate", "% a.a.", DataGranularity.Daily, "America/Sao_Paulo", "BCB/SGS", "Fonte: Banco Central do Brasil — SGS (Dados Abertos / ODbL)"),
+        new("BR_IPCA_MONTHLY", "433", "BR", "IPCA", "IPCA", "% a.m.", DataGranularity.Monthly, "America/Sao_Paulo", "BCB/SGS", "BCB"),
     ];
 
     public Task<IReadOnlyList<EconomicIndicatorObservation>> FetchObservationsAsync(
@@ -144,7 +145,16 @@ public sealed class FakeEconomicIndicatorProvider : IEconomicIndicatorProvider
         CancellationToken cancellationToken)
     {
         FetchCalls++;
-        var d = SupportedSeries.First();
+        var d = SupportedSeries.First(s => s.IndicatorCode == indicatorCode);
+        if (indicatorCode == "BR_IPCA_MONTHLY")
+        {
+            IReadOnlyList<EconomicIndicatorObservation> inflation = new[] { (new DateOnly(2025, 1, 1), 1m), (new DateOnly(2025, 2, 1), 2m) }
+                .Where(p => p.Item1 >= fromDate && p.Item1 <= toDate)
+                .Select(p => new EconomicIndicatorObservation(d.IndicatorCode, d.SourceSeriesCode, d.CountryCode,
+                    d.NamePtBr, d.NameEnUs, d.Unit, d.Frequency, d.TimeZoneId, p.Item2, p.Item1,
+                    DateTimeOffset.UtcNow, d.Provider, d.Attribution)).ToArray();
+            return Task.FromResult(inflation);
+        }
         IReadOnlyList<EconomicIndicatorObservation> list =
         [
             new(d.IndicatorCode, d.SourceSeriesCode, d.CountryCode, d.NamePtBr, d.NameEnUs, d.Unit, d.Frequency, d.TimeZoneId, 13.25m, fromDate, DateTimeOffset.UtcNow, d.Provider, d.Attribution),
@@ -412,4 +422,34 @@ public sealed class FinancialPlatformIntegrationTests(AuroraPlatformFixture fixt
         Assert.Equal("GET", Aurora.Api.Infrastructure.LogSanitizer.SanitizeHttpMethod("get"));
         Assert.Equal("OTHER", Aurora.Api.Infrastructure.LogSanitizer.SanitizeHttpMethod("EVIL\r\nMETHOD"));
     }
+    [Fact]
+    public async Task IronOreMigration_IsTransactionalSelectiveAndIdempotent()
+    {
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AuroraDbContext>();
+        await using var transaction = await db.Database.BeginTransactionAsync();
+        CommodityObservationEntity Row(string code, DateOnly date) => new()
+        {
+            CommodityCode = code, CanonicalId = "CMDTY:GLOBAL:IRON_ORE", NamePtBr = "Iron", NameEnUs = "Iron",
+            Category = "Metals", Unit = "USD/dmtu", Currency = "USD", PriceType = "MonthlyAverage",
+            Frequency = "Monthly", Value = 90.6m, ReferenceDate = date,
+            IngestedAtUtc = DateTimeOffset.UtcNow, Provider = "World Bank Pink Sheet", Attribution = "World Bank",
+        };
+        db.CommodityObservations.AddRange(Row("WB_IRON_ORE", new(2026, 11, 1)),
+            Row("WB_IRON_ORE", new(2005, 1, 1)), Row("OTHER_IRON", new(2026, 11, 1)));
+        await db.SaveChangesAsync();
+        var migration = new Aurora.Infrastructure.Persistence.Migrations.CorrectIronOreSpotUnit();
+        var operation = Assert.Single(migration.UpOperations.OfType<Microsoft.EntityFrameworkCore.Migrations.Operations.SqlOperation>());
+        var first = await db.Database.ExecuteSqlRawAsync(operation.Sql);
+        var second = await db.Database.ExecuteSqlRawAsync(operation.Sql);
+        Assert.Equal(1, first);
+        Assert.Equal(0, second);
+        db.ChangeTracker.Clear();
+        var affected = await db.CommodityObservations.SingleAsync(x => x.CommodityCode == "WB_IRON_ORE" && x.ReferenceDate.Year == 2026);
+        Assert.Equal("USD/dmt", affected.Unit);
+        Assert.Equal(90.6m, affected.Value);
+        Assert.Equal(2, await db.CommodityObservations.CountAsync(x => x.Unit == "USD/dmtu"));
+        await transaction.RollbackAsync();
+    }
+
 }

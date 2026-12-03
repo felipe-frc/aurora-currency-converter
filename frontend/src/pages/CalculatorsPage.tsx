@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { AlertCircle } from "lucide-react";
 import { FinancialSeriesChart } from "@/components/charts/FinancialSeriesChart";
 import { SimulationElapsedChart } from "@/components/charts/SimulationElapsedChart";
@@ -49,6 +49,9 @@ export default function CalculatorsPage() {
   const [fiTaxRegime, setFiTaxRegime] = useState<"BrazilRegressiveIr" | "Exempt" | "Custom">("BrazilRegressiveIr");
   const [fiCustomTax, setFiCustomTax] = useState("15");
   const [fiFee, setFiFee] = useState("0");
+  const [fiStart, setFiStart] = useState(() => new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" }));
+  const [fiRedemption, setFiRedemption] = useState("");
+  const [fiTiming, setFiTiming] = useState<"EndOfPeriod" | "BeginningOfPeriod">("EndOfPeriod");
   const fiMutation = useMutation({
     mutationFn: () =>
       platformApi.simulateFixedIncome({
@@ -64,12 +67,19 @@ export default function CalculatorsPage() {
         taxRegime: fiTaxRegime,
         customTaxRatePercent: fiTaxRegime === "Custom" ? Number(fiCustomTax) : null,
         annualFeePercent: fiFee,
+        startDate: fiStart,
+        redemptionDate: fiRedemption || undefined,
+        contributionTiming: fiTiming,
+        instrument: "Custom",
+        applyIof: fiTaxRegime !== "Exempt",
       }),
   });
 
   // 3. Comparison state
   const [cmpPrincipal, setCmpPrincipal] = useState("20000");
   const [cmpMonths, setCmpMonths] = useState(24);
+  const [cmpMonthly, setCmpMonthly] = useState("0");
+  const [cmpStart, setCmpStart] = useState(() => new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" }));
   const [cmpCdiRate, setCmpCdiRate] = useState("13.75");
   const cmpMutation = useMutation({
     mutationFn: () =>
@@ -79,9 +89,11 @@ export default function CalculatorsPage() {
           productType: "PostFixedCdi",
           currency: "BRL",
           initialPrincipal: cmpPrincipal,
-          monthlyContribution: "0",
+          monthlyContribution: cmpMonthly,
+          startDate: cmpStart,
           months: cmpMonths,
           ratePercent: "100",
+          instrument: "Cdb",
           benchmarkAnnualRatePercent: Number(cmpCdiRate),
           taxRegime: "BrazilRegressiveIr",
           annualFeePercent: "0",
@@ -91,9 +103,11 @@ export default function CalculatorsPage() {
           productType: "PostFixedCdi",
           currency: "BRL",
           initialPrincipal: cmpPrincipal,
-          monthlyContribution: "0",
+          monthlyContribution: cmpMonthly,
+          startDate: cmpStart,
           months: cmpMonths,
           ratePercent: "90",
+          instrument: "Lci",
           benchmarkAnnualRatePercent: Number(cmpCdiRate),
           taxRegime: "Exempt",
           annualFeePercent: "0",
@@ -103,9 +117,11 @@ export default function CalculatorsPage() {
           productType: "Prefixed",
           currency: "BRL",
           initialPrincipal: cmpPrincipal,
-          monthlyContribution: "0",
+          monthlyContribution: cmpMonthly,
+          startDate: cmpStart,
           months: cmpMonths,
           ratePercent: "12.5",
+          instrument: "Treasury",
           taxRegime: "BrazilRegressiveIr",
           annualFeePercent: "0.2",
         },
@@ -115,14 +131,21 @@ export default function CalculatorsPage() {
   // 4. Real IPCA Inflation Correction state
   const [infAmount, setInfAmount] = useState("1000");
   const [infStart, setInfStart] = useState("2024-01-01");
-  const [infEnd, setInfEnd] = useState(new Date().toISOString().slice(0, 10));
+  const [infEnd, setInfEnd] = useState("");
+  const ipcaQuery = useQuery({
+    queryKey: ["economicIndicators"],
+    queryFn: ({ signal }) => platformApi.getEconomicIndicators(signal),
+    enabled: backendEnabled && tab === "inflation",
+  });
+  const latestIpcaDate = ipcaQuery.data?.find((item) => item.code === "BR_IPCA_MONTHLY")?.referenceDate;
+  const effectiveInfEnd = infEnd || latestIpcaDate || "";
   const infMutation = useMutation({
     mutationFn: () =>
       platformApi.calculateInflation({
         amount: infAmount,
         currency: "BRL",
         startDate: infStart,
-        endDate: infEnd,
+        endDate: effectiveInfEnd,
       }),
   });
 
@@ -297,6 +320,26 @@ export default function CalculatorsPage() {
 
             {tab === "fixedIncome" && (
               <>
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <label className="text-xs space-y-1">
+                    <span>{isPt ? "Data inicial (liquidação)" : "Start date (settlement)"}</span>
+                    <input type="date" value={fiStart} onChange={(e) => setFiStart(e.target.value)} className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm" />
+                  </label>
+                  <label className="text-xs space-y-1">
+                    <span>{isPt ? "Resgate (opcional, dentro do prazo)" : "Redemption (optional, within horizon)"}</span>
+                    <input type="date" value={fiRedemption} onChange={(e) => setFiRedemption(e.target.value)} className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm" />
+                  </label>
+                  <label className="text-xs space-y-1">
+                    <span>{isPt ? "Momento do aporte" : "Contribution timing"}</span>
+                    <select value={fiTiming} onChange={(e) => setFiTiming(e.target.value as typeof fiTiming)} className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm">
+                      <option value="EndOfPeriod">{isPt ? "Fim do período" : "End of period"}</option>
+                      <option value="BeginningOfPeriod">{isPt ? "Início do período" : "Beginning of period"}</option>
+                    </select>
+                  </label>
+                </div>
+                <p className="text-xs text-muted-foreground">{isPt
+                  ? "Simulação genérica para pessoa física residente no Brasil, sem cupons ou marcação a mercado. Datas são de liquidação; sem resgate informado, usa data inicial + meses reais. Retorno constante ACT/365F; CDI equivalente a 252 dias úteis, projetado em dias corridos (aproximação). Aportes em fim de mês seguem o calendário. IOF e IR são apurados por lote; taxas sobre saldo bruto diário, pagas no resgate, sem dedução do IR. Não reproduz todos os produtos, carências ou isenções de custódia."
+                  : "Generic simulation for a Brazilian resident individual, without coupons or mark-to-market. Dates are settlement dates; omitted redemption uses start + calendar months. Constant ACT/365F yield; CDI uses a 252-business-day equivalent projected over calendar days (approximation). Deposits follow actual month ends. Each lot has its own IOF and IR; fees accrue on daily gross balance, paid at redemption without IR deduction. Product lockups and custody exemptions are not fully modeled."}</p>
                 <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                   <label className="text-xs space-y-1">
                     <span className="text-muted-foreground">{isPt ? "Indexador" : "Product type"}</span>
@@ -369,8 +412,8 @@ export default function CalculatorsPage() {
                       <div className="rounded-xl border border-border/60 bg-background/60 p-4">
                         <p className="text-xs text-muted-foreground">
                           {isPt
-                            ? `IR Estimado (${formatPercent(fiMutation.data.appliedTaxRatePercent, language, 1)})`
-                            : `Estimated Tax (${formatPercent(fiMutation.data.appliedTaxRatePercent, language, 1)})`}
+                            ? `IR Estimado (média ponderada ${formatPercent(fiMutation.data.appliedTaxRatePercent, language, 2)})`
+                            : `Estimated IR (weighted ${formatPercent(fiMutation.data.appliedTaxRatePercent, language, 2)})`}
                         </p>
                         <p className="mt-1 text-lg font-bold tabular-nums text-amber-500">
                           {formatMoney(fiMutation.data.estimatedTax, fiMutation.data.currency, language)}
@@ -389,6 +432,18 @@ export default function CalculatorsPage() {
                         </p>
                       </div>
                     </div>
+                    <p className="text-xs text-muted-foreground">{fiMutation.data.startDate} → {fiMutation.data.redemptionDate} · {fiMutation.data.calendarDays} {isPt ? "dias corridos" : "calendar days"} · IOF: {formatMoney(fiMutation.data.estimatedIof, fiMutation.data.currency, language)} · {isPt ? "Taxas" : "Fees"}: {formatMoney(fiMutation.data.estimatedFees, fiMutation.data.currency, language)}</p>
+                    <details className="text-xs">
+                      <summary>{isPt ? "Aplicações e tributos por lote" : "Applications and taxes by lot"}</summary>
+                      <div className="overflow-x-auto"><table className="w-full text-left">
+                        <thead><tr>{[isPt ? "Aplicação" : "Application", isPt ? "Dias" : "Days", isPt ? "Principal" : "Principal", "IR %", "IR", "IOF", isPt ? "Líquido" : "Net"].map((h) => <th key={h} className="p-2">{h}</th>)}</tr></thead>
+                        <tbody>{fiMutation.data.lots?.map((lot, index) => <tr key={index}>
+                          <td className="p-2">{lot.applicationDate}</td><td>{lot.holdingDays}</td>
+                          <td>{formatMoney(lot.principal, fiMutation.data.currency, language)}</td><td>{formatPercent(lot.taxRatePercent, language, 1)}</td>
+                          <td>{formatMoney(lot.incomeTax, fiMutation.data.currency, language)}</td><td>{formatMoney(lot.iof, fiMutation.data.currency, language)}</td><td>{formatMoney(lot.netBalance, fiMutation.data.currency, language)}</td>
+                        </tr>)}</tbody>
+                      </table></div>
+                    </details>
                     <SimulationElapsedChart
                       title={
                         isPt
@@ -397,8 +452,8 @@ export default function CalculatorsPage() {
                       }
                       subtitle={
                         isPt
-                          ? "IOF = 0% para prazos >= 30 dias (Decreto nº 6.306/2007). Tabela regressiva de IR conforme Lei nº 11.033/2004."
-                          : "IOF = 0% for terms >= 30 days. Regressive Brazilian income tax per Law 11.033/2004."
+                          ? "Saldo líquido em resgates hipotéticos por ponto; IOF e IR por lote. Último ponto parcial quando o resgate antecede o aniversário mensal."
+                          : "Net balance on hypothetical redemption at each point; per-lot IOF and IR. Last point may represent a partial month."
                       }
                       points={fiMutation.data.evolution}
                       currency={fiMutation.data.currency}
@@ -410,6 +465,11 @@ export default function CalculatorsPage() {
 
             {tab === "compare" && (
               <>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <label className="text-xs space-y-1"><span>{isPt ? "Data inicial (liquidação)" : "Start date (settlement)"}</span><input type="date" value={cmpStart} onChange={(e) => setCmpStart(e.target.value)} className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm" /></label>
+                  <label className="text-xs space-y-1"><span>{isPt ? "Aporte mensal (R$)" : "Monthly deposit (BRL)"}</span><input type="number" value={cmpMonthly} onChange={(e) => setCmpMonthly(e.target.value)} className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm" /></label>
+                </div>
+                <p className="text-xs text-muted-foreground">{isPt ? "Mesma engine e premissas da renda fixa: ACT/365F, taxas constantes, aportes no fim do mês, tributação por lote; LCI/LCA isenta para pessoa física. Comparação ilustrativa sem cupons, carências ou marcação a mercado." : "Same fixed-income engine and assumptions: ACT/365F, constant rates, month-end deposits, per-lot tax; LCI/LCA exempt for resident individuals. Illustrative comparison without coupons, lockups or mark-to-market."}</p>
                 <div className="grid gap-3 sm:grid-cols-3">
                   <label className="text-xs space-y-1">
                     <span className="text-muted-foreground">{isPt ? "Valor inicial (R$)" : "Initial amount (BRL)"}</span>
@@ -446,7 +506,7 @@ export default function CalculatorsPage() {
                           <tr key={s.label} className={s.label === cmpMutation.data.bestNetScenarioLabel ? "bg-emerald-500/10" : ""}>
                             <td className="py-2.5 pr-4 font-semibold">{s.label}</td>
                             <td className="py-2.5 pr-4 font-mono tabular-nums">{formatMoney(s.grossFinalBalance, s.currency, language)}</td>
-                            <td className="py-2.5 pr-4 font-mono tabular-nums">{formatMoney(s.estimatedTax, s.currency, language)}</td>
+                            <td className="py-2.5 pr-4 font-mono tabular-nums">{formatMoney(Number(s.estimatedTax) + Number(s.estimatedIof ?? 0), s.currency, language)}</td>
                             <td className="py-2.5 pr-4 font-mono tabular-nums">{formatMoney(s.estimatedFees, s.currency, language)}</td>
                             <td className="py-2.5 pr-4 font-mono tabular-nums font-bold text-emerald-500">
                               {formatMoney(s.netFinalBalance, s.currency, language)}
@@ -474,7 +534,7 @@ export default function CalculatorsPage() {
                   </label>
                   <label className="text-xs space-y-1">
                     <span className="text-muted-foreground">{isPt ? "Data final" : "End date"}</span>
-                    <input value={infEnd} onChange={(e) => setInfEnd(e.target.value)} type="date" className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm" />
+                    <input value={effectiveInfEnd} onChange={(e) => setInfEnd(e.target.value)} type="date" className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm" />
                   </label>
                 </div>
                 <button type="button" onClick={() => infMutation.mutate()} className="rounded-xl bg-primary px-5 py-2 text-xs font-semibold text-primary-foreground hover:opacity-90">
