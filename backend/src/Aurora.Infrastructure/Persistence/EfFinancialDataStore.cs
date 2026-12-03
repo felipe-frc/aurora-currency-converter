@@ -270,7 +270,16 @@ public sealed class EfFinancialDataStore : IFinancialDataStore
             upserted++;
         }
 
-        await _db.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await _db.SaveChangesAsync(cancellationToken);
+        }
+        catch
+        {
+            _db.ChangeTracker.Clear();
+            throw;
+        }
+
         return upserted;
     }
 
@@ -389,6 +398,11 @@ public sealed class EfFinancialDataStore : IFinancialDataStore
             if (existingMap.TryGetValue(key, out var tracked))
             {
                 tracked.Value = obs.Value;
+                tracked.Unit = obs.Unit;
+                tracked.NamePtBr = obs.NamePtBr;
+                tracked.NameEnUs = obs.NameEnUs;
+                tracked.Frequency = obs.Frequency.ToString();
+                tracked.Attribution = obs.Attribution;
                 tracked.IngestedAtUtc = obs.IngestedAtUtc;
             }
             else
@@ -414,7 +428,16 @@ public sealed class EfFinancialDataStore : IFinancialDataStore
             upserted++;
         }
 
-        await _db.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await _db.SaveChangesAsync(cancellationToken);
+        }
+        catch
+        {
+            _db.ChangeTracker.Clear();
+            throw;
+        }
+
         return upserted;
     }
 

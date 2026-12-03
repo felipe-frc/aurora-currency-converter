@@ -9,19 +9,12 @@ const TIMEOUT_REASON = "exchange-request-timeout";
 const MAX_EXCHANGE_RATE = 1_000_000_000;
 const CURRENCY_CODE_PATTERN = /^[A-Z0-9]{3}$/;
 
-const env = import.meta as ImportMeta & {
-  env?: {
-    VITE_EXCHANGE_API_URL?: string;
-    VITE_PLATFORM_API_URL?: string;
-  };
-};
-
-const API_URL = (env.env?.VITE_EXCHANGE_API_URL || DEFAULT_API_URL).replace(
+const API_URL = (import.meta.env.VITE_EXCHANGE_API_URL || DEFAULT_API_URL).replace(
   /\/$/,
   ""
 );
 
-const PLATFORM_API_URL = (env.env?.VITE_PLATFORM_API_URL || "")
+const PLATFORM_API_URL = (import.meta.env.VITE_PLATFORM_API_URL || "")
   .trim()
   .replace(/\/$/, "");
 

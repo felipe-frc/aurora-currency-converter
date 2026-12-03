@@ -77,4 +77,24 @@ test.describe("Aurora Currency Converter", () => {
 
     await expect(page.getByText("US$ 20,00", { exact: true })).toBeVisible();
   });
+
+  test("navega entre os módulos do portal financeiro sem erros", async ({ page }) => {
+    await page.getByRole("link", { name: /Economia|Economics/i }).click();
+    await expect(page).toHaveURL(/\/economics$/);
+
+    await page.getByRole("link", { name: /Commodities/i }).click();
+    await expect(page).toHaveURL(/\/commodities$/);
+
+    await page.getByRole("link", { name: /Calendário|Calendar/i }).click();
+    await expect(page).toHaveURL(/\/calendar$/);
+
+    await page.getByRole("link", { name: /Calculadoras|Calculators/i }).click();
+    await expect(page).toHaveURL(/\/calculators$/);
+
+    await page.getByRole("link", { name: /Favoritos|Favorites/i }).click();
+    await expect(page).toHaveURL(/\/favorites$/);
+
+    await page.getByRole("link", { name: /^Fontes$|^Sources$/i }).click();
+    await expect(page).toHaveURL(/\/sources$/);
+  });
 });

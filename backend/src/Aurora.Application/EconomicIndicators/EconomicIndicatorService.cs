@@ -53,18 +53,32 @@ public sealed class EconomicIndicatorService
             async ct =>
             {
                 var stored = await _store.GetLatestEconomicIndicatorsAsync(ct);
-                if (stored.Count > 0 && stored.All(s => (DateTimeOffset.UtcNow - s.IngestedAtUtc) <= TimeSpan.FromHours(12)))
+                var expectedCodes = _providers
+                    .SelectMany(p => p.SupportedSeries)
+                    .Select(s => s.IndicatorCode)
+                    .ToHashSet(StringComparer.OrdinalIgnoreCase);
+                var freshCodes = stored
+                    .Where(s => (DateTimeOffset.UtcNow - s.IngestedAtUtc) <= TimeSpan.FromHours(12))
+                    .Select(s => s.IndicatorCode)
+                    .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+                if (expectedCodes.Count > 0 && expectedCodes.IsSubsetOf(freshCodes))
                 {
                     return stored;
                 }
 
                 var today = DateOnly.FromDateTime(DateTime.UtcNow);
-                var from = today.AddDays(-90);
+                var from = today.AddDays(-180);
 
                 foreach (var provider in _providers)
                 {
                     foreach (var descriptor in provider.SupportedSeries)
                     {
+                        if (freshCodes.Contains(descriptor.IndicatorCode))
+                        {
+                            continue;
+                        }
+
                         try
                         {
                             var observations = await provider.FetchObservationsAsync(descriptor.IndicatorCode, from, today, ct);

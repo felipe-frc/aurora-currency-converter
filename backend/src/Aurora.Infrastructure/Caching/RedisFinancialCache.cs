@@ -130,7 +130,20 @@ public sealed class RedisFinancialCache : IFinancialCache
 
     private static string ExtractNamespace(string key)
     {
-        var parts = key.Split(':');
-        return parts.Length >= 4 ? $"{parts[0]}:{parts[1]}:{parts[2]}:{parts[3]}" : "aurora:v1:default";
+        // Labels/logs must never contain symbols, dates or arbitrary fragments of request keys.
+        // Return literals only: this also bounds telemetry cardinality on public endpoints.
+        return key switch
+        {
+            _ when key.StartsWith("aurora:v1:fx:latest:", StringComparison.Ordinal) => "aurora:v1:fx:latest",
+            _ when key.StartsWith("aurora:v1:fx:history:", StringComparison.Ordinal) => "aurora:v1:fx:history",
+            _ when key.StartsWith("aurora:v1:econ:history:", StringComparison.Ordinal) => "aurora:v1:econ:history",
+            _ when key.StartsWith("markets:", StringComparison.Ordinal) => "markets",
+            _ when key.StartsWith("commodities:", StringComparison.Ordinal) => "commodities",
+            _ when key.StartsWith("calendar:", StringComparison.Ordinal) => "calendar",
+            _ when key.StartsWith("cvm:", StringComparison.Ordinal) => "cvm",
+            _ when key.StartsWith("sec-edgar:", StringComparison.Ordinal) => "sec-edgar",
+            _ when key.StartsWith("wb-pink-sheet:", StringComparison.Ordinal) => "wb-pink-sheet",
+            _ => "aurora:v1:default",
+        };
     }
 }

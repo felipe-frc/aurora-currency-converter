@@ -1,33 +1,78 @@
-# Aurora FX 3.0 — Financial Data Providers & Licensing Catalog
+# Aurora FX 3.0 — Financial Data Providers & Governance Policy
 
-Every external data source is evaluated against technical capabilities, credential requirements, rate limits, storage rights, public display rights, redistribution restrictions, and attribution obligations before integration.
+Este documento registra a matriz oficial de governança, licenciamento, atribuição, cotas, separação entre estado de configuração e saúde operacional (`ConfigurationState` vs. `HealthStatus`) dos **22 provedores** catalogados no **Aurora FX 3.0**.
 
----
-
-## 1. Approved & Keyless Open Institutional Sources (Initial Vertical Scope)
-
-| Provider | Domain Coverage | Update Cadence | Auth / Cost | Limits & Technical Rules | License & Rights | Attribution Requirement |
-| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **Frankfurter API v2** (`https://api.frankfurter.dev/v2`) | Global fiat FX reference rates & historical series (ECB & central banks) | Daily (~16:00 CET business days) | None / Free | Fair-use throttling (HTTP 429 on abuse); cache responses; self-hostable via `lineofflight/frankfurter` | MIT (software) + ECB / central bank reference data disclaimers; public display & historical storage permitted | Credit **Frankfurter / European Central Bank reference rates** |
-| **Banco Central do Brasil — SGS** (`https://api.bcb.gov.br/dados/serie/bcdata.sgs.{id}/dados`) | Brazilian macroeconomic series (Selic `11`/`432`, IPCA `433`, CDI `12`, IGP-M `189`) | Daily or Monthly (per series methodology) | None / Free | Max **10-year date window** (`dataInicial` / `dataFinal` in `dd/MM/yyyy`) on daily series (`HTTP 406` if unbounded) | **ODbL** (Open Data Commons Open Database License); storage & public display permitted | Mandatory credit: **Fonte: Banco Central do Brasil (Dados Abertos)** |
-| **Banco Central do Brasil — Olinda PTAX** (`https://olinda.bcb.gov.br/olinda/servico/PTAX/versao/v1/odata`) | Official Brazilian closing/bulletin FX rates (`BRL` pairs) | Intraday bulletins & daily PTAX closing (business days, `America/Sao_Paulo`) | None / Free | OData query parameters (`MM-DD-YYYY`); cache daily closing snapshots | **ODbL**; storage & public display permitted | Mandatory credit: **Fonte: Banco Central do Brasil — PTAX** |
+> **Regra de Integridade**: nenhum módulo inventa cotações, variações, séries históricas ou expectativas de mercado. Provedores que exigem credencial não configurada ou licenciamento comercial para exibição pública permanecem explicitamente marcados como `CredentialRequired` ou `LicenseRestricted`.
 
 ---
 
-## 2. Transitional Frontend Provider
+## 1. Provedores Públicos Abertos (Sem Chave de API)
 
-| Provider | Role | Status & Transition Plan |
-| :--- | :--- | :--- |
-| **ExchangeRate-API Open Access** (`https://api.exchangerate-api.com/v4/latest`) | Transitional standalone client fallback while Aurora FX backend is not yet deployed to cloud production | Used **only** when `VITE_PLATFORM_API_URL` is unset so the live Vercel deployment remains functional. Once Aurora FX API is deployed, `VITE_PLATFORM_API_URL` switches the frontend to authoritative `/api/v1/convert` backed by Frankfurter/PTAX with **zero silent fallback**. |
+| Provedor | Slug | Domínio | Licença / Termos | Exibição Pública | Redistribuição | Atribuição Obrigatória | Cache / Persistência |
+| --- | --- | --- | --- | :---: | :---: | --- | --- |
+| **Frankfurter API v2 (BCE)** | `frankfurter-ecb` | Câmbio (FX) | MIT / ECB Reference Rates | Sim | Sim | `Reference rates via Frankfurter / European Central Bank` | PostgreSQL + Redis (15 min / diário) |
+| **BCB — PTAX** | `bcb-ptax` | Câmbio BRL | ODbL 1.0 (Dados Abertos BCB) | Sim | Sim | `Fonte: Banco Central do Brasil — PTAX (Dados Abertos)` | PostgreSQL + Redis (15 min / diário) |
+| **BCB — SGS** | `bcb-sgs` | Macroeconomia Brasil (9 séries) | ODbL 1.0 (Dados Abertos BCB) | Sim | Sim | `Fonte: Banco Central do Brasil — SGS (Dados Abertos / ODbL)` | PostgreSQL + Redis (6h) |
+| **IBGE SIDRA** | `ibge-sidra` | Contas Nacionais Trimestrais (PIB BR QoQ / 4T) | Dados Abertos Governo Federal | Sim | Sim | `Fonte: IBGE — SIDRA (Contas Nacionais Trimestrais, Tabela 5932)` | PostgreSQL + Redis (6h / trimestral) |
+| **ECB Data Portal** | `ecb-data` | Juros Oficiais Zona do Euro (DFR, MRO) | ECB Open Data (uso livre com atribuição) | Sim | Sim | `Source: European Central Bank (ECB Data Portal)` | PostgreSQL + Redis (6h) |
+| **Eurostat** | `eurostat` | Macroeconomia Zona do Euro (HICP `prc_hicp_minr`, Desemprego `une_rt_m`, PIB `namq_10_gdp` — `EA21`) | CC BY 4.0 (Eurostat Reuse Policy) | Sim | Sim | `Source: Eurostat (European Union, CC BY 4.0)` | PostgreSQL + Redis (6h) |
+| **BIS Data Portal** | `bis-data` | Taxa Básica de Política Monetária EUA (`WS_CBPOL:D.US`) | BIS Open Data Terms (uso público com atribuição) | Sim | Sim | `Source: Bank for International Settlements (BIS Data Portal)` | PostgreSQL + Redis (6h) |
+| **World Bank Open Data v2** | `world-bank` | Macroeconomia Estrutural (EUA/UE) | CC BY 4.0 | Sim | Sim | `Source: World Bank Open Data (CC BY 4.0)` | PostgreSQL + Redis (6h / anual) |
+| **BCB — SGS IC-Br** | `bcb-icbr` | Commodities (Índices Oficiais Mensais em `pts`) | ODbL 1.0 (Dados Abertos BCB) | Sim | Sim | `Fonte: Banco Central do Brasil — Índice de Commodities Brasil (IC-Br)` | PostgreSQL + Redis (6h / mensal) |
+| **World Bank Pink Sheet** | `world-bank-pink-sheet` | Commodities Globais (10 séries mensais: Ouro, Prata, Cobre, Minério de Ferro, Café, Soja, Milho, Trigo, Açúcar, Algodão) | CC BY 4.0 | Sim | Sim | `Source: World Bank Commodity Markets Outlook (Pink Sheet, CC BY 4.0)` | PostgreSQL + Redis (12h / mensal) |
+| **IBGE Serviço de Dados** | `ibge-calendar` | Calendário Macroeconômico Oficial (BR) | Dados Abertos Governo Federal (Decreto nº 8.777/2016) | Sim | Sim | `Fonte: IBGE — Serviço de Dados (Calendário Oficial)` | PostgreSQL + Redis (2h) |
+| **Calendário Internacional Oficial** | `international-calendar` | Calendário Macro Oficial (BCB Copom, BEA `.ics`, BLS `.ics`, Fed FOMC, BCE Governing Council) | Domínio Público / Dados Abertos Oficiais | Sim | Sim | `Fontes Oficiais: BCB Copom, U.S. BEA, U.S. BLS, Federal Reserve (FOMC) e BCE` | PostgreSQL + Redis (2h) |
+| **CVM Dados Abertos** | `cvm-open-data` | Companhias Abertas BR (Cadastro deduplicado + DFP/ITR contábil oficial) | Dados Abertos Governo Federal | Sim | Sim | `Fonte: CVM — Portal de Dados Abertos (Cadastro, DFP e ITR)` | Redis (cache de leitura) |
+| **SEC EDGAR** | `sec-edgar` | Fundamentos Contábeis EUA (XBRL CompanyFacts `10-K`/`10-Q`) | Domínio Público (U.S. SEC; User-Agent institucional obrigatório) | Sim | Sim | `Source: U.S. Securities and Exchange Commission (SEC EDGAR)` | Redis (cache de leitura) |
+| **Coin Metrics Community API** | `coinmetrics` | Criptoativos (11 ativos: `PriceUSD`, `volume_reported_spot_usd_1d`, `CapMrktCurUSD` quando disponível e histórico diário 1d UTC) | [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/) (uso público, educacional e não comercial autorizado com atribuição; uso comercial requer licença Pro) | Sim | Sim *(não comercial)* | `Data provided by Coin Metrics Community API (CC BY-NC 4.0 — https://docs.coinmetrics.io/)` | PostgreSQL (`market_asset_snapshots`) + Redis (60 min cotações / 6h histórico) |
 
 ---
 
-## 3. Conditionally Eligible / Deferred Providers (Pending Credentials or Licensing)
+## 2. Provedores Gratuitos com Chave Registrada (Secret Store Local via Windows DPAPI / Env Vars)
 
-Per engineering policy, Aurora FX **never exposes simulated market quotes or unauthorized scrapers** for asset classes awaiting credentials or commercial licensing:
+| Provedor | Slug | Domínio | Licença / Termos | Exibição Pública | Redistribuição / Persistência | Variáveis de Configuração |
+| --- | --- | --- | --- | :---: | :---: | --- |
+| **U.S. EIA Open Data v2** | `eia` | Commodities de Energia (WTI, Brent, Henry Hub, Estoques Comerciais `WCESTUS1`) | Domínio público (Governo dos EUA), gratuito com chave registrada; 3 clients HTTP isolados por rota | Sim | Sim (PostgreSQL + Redis) | `Providers__Eia__Enabled`, `Providers__Eia__ApiKey` |
+| **U.S. BLS Public Data API v2** | `bls-v2` | Macroeconomia EUA (CPI-U, Core CPI, Desemprego, Payrolls, PPI, Salário-Hora) | Domínio público (Governo dos EUA), gratuito com chave registrada | Sim | Sim (PostgreSQL + Redis) | `Providers__Bls__Enabled`, `Providers__Bls__ApiKey` |
+| **U.S. BEA NIPA API** | `bea` | Contas Nacionais EUA (PIB Nominal/Real normalizados de `UNIT_MULT=6`, Crescimento PIB, PCE, Core PCE) | Domínio público (Governo dos EUA), gratuito com chave registrada | Sim | Sim (PostgreSQL + Redis) | `Providers__Bea__Enabled`, `Providers__Bea__ApiKey` |
+| **CoinGecko Demo API** | `coingecko` | REST de criptoativos bloqueado; exibição alternativa via TradingView | Demo sem direitos comprovados para redistribuição JSON pública | Não habilitada no Aurora | Nenhuma chamada, cache ou persistência | Credencial DPAPI preservada; não libera operações públicas |
 
-| Candidate | Asset Class | Finding from Official Documentation | Status & Condition to Enable |
-| :--- | :--- | :--- | :--- |
-| **CoinGecko Demo API** (`https://api.coingecko.com/api/v3`) | Cryptocurrencies | Keyless tier is throttled to ~5 req/min per shared IP; free Demo plan (10,000 calls/month) requires `x-cg-demo-api-key`, **mandatory logo + hyperlink attribution**, and **prohibits raw API redistribution** | **Deferred until Etapa 03 / API key provisioning**: owner provides `COINGECKO_DEMO_API_KEY` via secret store and UI displays mandatory CoinGecko attribution badge |
-| **brapi** (`https://brapi.dev`) | Brazilian Equities & Indices (B3) | Keyless access only covers 4 test tickers (`PETR4`, `MGLU3`, `VALE3`, `ITUB4`); free plan is capped at 1,000 req/month (1 ticker/req, ~30m delay) and **strictly prohibits redistribution / wrapper proxy APIs** | **Deferred / Restricted**: requires `BRAPI_TOKEN` + legal confirmation that cached portal views comply with brapi non-proxy terms, or selection of an official B3/licensed market data vendor |
-| **International Equities, Global Indices & Commodities** (e.g., Twelve Data, Finnhub, Polygon, FRED) | US/Global Equities, Indices, Commodities | All legitimate REST providers require registered API keys and impose strict display/redistribution tiers on exchange-licensed market data | **Deferred**: unified domain contracts (`AssetClass`, `AssetIdentifier`, `MarketQuote`) are modeled in `Aurora.Domain`, while HTTP endpoints remain unpublished until an authorized provider key and license are provisioned |
+---
+
+## 3. Provedores Restritos por Licença Comercial & Widgets Embutidos
+
+| Provedor / Componente | Slug | Domínio | Estado | Restrição Real |
+| --- | --- | --- | :---: | --- |
+| **brapi.dev** | `brapi` | Cotações de Ações B3 (API própria) | `LicenseRestricted` | Plano gratuito proíbe redistribuição/exibição pública em portal de produção; exige licença comercial + B3. |
+| **Alpha Vantage** | `alpha-vantage` | Cotações de Ações Internacionais (API própria) | `LicenseRestricted` | EULA do plano gratuito proíbe exibição pública para terceiros; exige licença Nasdaq/FINRA. |
+| **Índices Oficiais (API própria)** | `market-indices-licensed` | Índices de Mercado (API própria) | `LicenseRestricted` | Sem fonte gratuita legalmente autorizada para ingestão/redistribuição via API de IBOV, S&P 500, Dow Jones e Nasdaq. |
+| **TradingView Widgets (Somente Exibição)** | *(front-end embed)* | Gráficos e painéis de Ações BR, Globais, Índices (EUA/Europa/Ásia) e Cripto | Ativo *(display-only)* | Embutidos conforme Termos do TradingView, sem scraping, sem persistência e com aviso explícito de que índices usam CFDs/proxies indicativos (`FOREXCOM`/`OANDA`) e ações podem apresentar atraso de bolsa. |
+
+---
+
+## 4. Governança em Tempo de Execução e Validação
+
+- `GET /api/v1/providers` expõe tanto `configurationState` (`Enabled`, `CredentialRequired`, `LicenseRestricted`, `Disabled`) quanto `healthStatus` real (`Operational`, `PartiallyOperational`, `TemporarilyUnavailable`, `StaleData`, `RateLimitReached`, `NotYetValidated`), `lastAttemptAtUtc`, `lastSuccessAtUtc`, `lastValidObservationDate` e `freshnessState`.
+- A validação ponta a ponta de todas as séries está registrada em [financial-validation-matrix.md](./financial-validation-matrix.md).
+
+## 5. Verificação CoinGecko Demo em 2026-12-03
+
+Fontes oficiais: [API Terms, versão 2025-09-05](https://www.coingecko.com/en/api_terms), [pricing](https://www.coingecko.com/en/api/pricing), [licenças](https://support.coingecko.com/articles/1043089972-what-are-the-differences-between-commercial-and-custom-licenses), [documentação](https://docs.coingecko.com/), [widgets autorizados](https://support.coingecko.com/articles/3869576137-can-i-use-coingecko-s-data-in-using-widgets). O endereço solicitado `/en/api/terms` não ficou acessível; foi utilizado o endereço oficial `/en/api_terms`, também vinculado pelo pricing.
+
+| Operação | Evidência e decisão técnica |
+| --- | --- |
+| Educacional / não comercial | Demo descrito como teste/exploração. Finalidade educacional não comprova direito de redistribuir respostas reutilizáveis publicamente. |
+| Website público / atribuição | Licença depende do plano (§4.1.1). Atribuição é obrigatória (§4.3), mas não concede direitos comerciais ao Demo nem licença de redistribuição. `AllowsPublicDisplay=false` significa não habilitado para este uso no Aurora, não proibição universal de qualquer uso educacional. |
+| Cache em memória / Redis / TTL | §6 condiciona armazenamento e pede atualização em até 24h e criptografia/segurança. Não existe autorização irrestrita por usar TTL de 10 minutos. Redis local real: `save=""`, `appendonly=no`; nenhuma mudança feita à persistência de outros módulos. Aurora não armazena dados CoinGecko em nenhum cache. |
+| Durável / histórico | Não habilitados. PostgreSQL sem snapshots CoinGecko; histórico próprio indisponível. |
+| JSON público / download / CSV / transformação | Sem autorização específica comprovada para dados reutilizáveis; normalizar/cachar não contorna a restrição. Endpoints retornam indisponibilidade antes de cache/BD/upstream; pesquisa não recupera snapshots restritos. Sem CSV/download. |
+| Quota | Pricing anuncia 10.000 créditos/mês e 100 chamadas/min. Franquia individual e consumo da conta não foram acessados; não são apresentados como confirmados. Código público faz zero chamadas, inclusive em detalhe/pesquisa, eliminando consumo e retries dessa integração. Contador em memória removido por não comprovar quota mensal durável. |
+| Alternativas | Widgets oficiais CoinGecko são explicitamente oferecidos para exibição gratuita. Os widgets TradingView existentes foram preservados como alternativa implementada: pares Binance em USDT, claramente distintos de preços agregados USD. Sem extração do conteúdo dos embeds ou criação de proxy. Favoritos/busca guardam identificadores próprios, sem preços restritos. |
+
+Resolução (2026-12-03): o módulo programático de criptomoedas foi restaurado por meio da **Coin Metrics Community API** (`https://community-api.coinmetrics.io/v4/`, sem chave, [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/), limite de `10 req/6s` por IP), compatível com o escopo público, educacional e não comercial do Aurora FX. A CoinGecko Demo permanece estritamente bloqueada (`LicenseRestricted`), com zero chamadas, cache ou armazenamento, preservando a credencial DPAPI local sem uso. Limitações reais da camada Community: frequência diária (`1d UTC`), volume reportado spot (`volume_reported_spot_usd_1d`, não `volume_trusted_spot_usd_1d`, que retorna HTTP 403 na camada Community) e indisponibilidade de `CapMrktCurUSD` para `SOL` e `AVAX` (além de ausência eventual de observação recente para `BNB` e `DOT`, exibidos explicitamente como `—`, nunca zero).
+
+## 6. Unidades e proteção de credenciais
+
+[Pink Sheet de dezembro/2026](https://thedocs.worldbank.org/en/doc/74e8be41ceb20fa0da750cda2f6b9e4e-0050012026/related/CMO-Pink-Sheet-December-2026.pdf), pp. 2–3: minério em dólares por tonelada métrica seca (`USD/dmt`), finos 62% Fe CFR China; novembro/2026 = 90,6. A especificação de 62% vale desde dezembro/2008; a antiga série contratual brasileira em dmtu (1% Fe) é distinta, conforme [World Bank, fevereiro/2012, p. 8](https://documents1.worldbank.org/curated/en/496391468337295606/pdf/667740BRI00PUB0sReview0February2012.pdf). Não foi aplicada conversão de preços. A migration corrige somente metadados de `WB_IRON_ORE`, desse provedor, USD, média mensal e datas desde 2008-12-01.
+
+EIA/BEA exigem chaves em query; os clientes removem os loggers HTTP genéricos e a instrumentação de traces exclui esses dois hosts. Métricas registram slug/status/duração, sem URLs ou credenciais. O migrator registra o tipo da falha, sem mensagem potencialmente sensível. As cinco credenciais DPAPI permanecem fora do repositório; o launcher não coloca seus valores em argumentos nem build args.

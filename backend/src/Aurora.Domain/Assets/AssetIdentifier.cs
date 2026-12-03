@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using Aurora.Domain.Common;
 
@@ -18,7 +19,9 @@ public enum DataGranularity
     RealTime,
     Intraday,
     Daily,
+    Weekly,
     Monthly,
+    Quarterly,
     Historical,
 }
 
@@ -38,6 +41,7 @@ public readonly record struct AssetIdentifier
     public string Symbol { get; }
     public string Canonical { get; }
 
+    [JsonConstructor]
     public AssetIdentifier(AssetClass assetClass, string market, string symbol)
     {
         if (string.IsNullOrWhiteSpace(market) || string.IsNullOrWhiteSpace(symbol))

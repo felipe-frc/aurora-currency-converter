@@ -312,9 +312,8 @@ public sealed class ExchangeRateService
             {
                 lastProviderError = ex;
                 _logger.LogWarning(
-                    "Exchange rate provider {Provider} failed while fetching {Base}; evaluating failover.",
-                    provider.ProviderSlug,
-                    baseCode.Value);
+                    "Exchange rate provider {Provider} failed; evaluating failover.",
+                    provider.ProviderSlug);
             }
         }
 
@@ -363,9 +362,8 @@ public sealed class ExchangeRateService
             catch (Exception)
             {
                 _logger.LogWarning(
-                    "Historical backfill from provider {Provider} failed for pair {Pair}.",
-                    provider.ProviderSlug,
-                    pair);
+                    "Historical backfill from provider {Provider} failed.",
+                    provider.ProviderSlug);
             }
         }
     }

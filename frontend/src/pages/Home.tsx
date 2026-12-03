@@ -170,13 +170,6 @@ export default function Home() {
         cardStyle={GLASS_CARD_STYLE}
         onClearHistory={clearHistory}
       />
-
-      <div className="mt-12 text-center text-sm font-medium text-slate-600 dark:text-indigo-300">
-        <p>{t("exchangeRatesUpdated")}</p>
-        <p className="mt-2 text-xs text-slate-500 dark:text-indigo-400">
-          © 2026 Aurora Currency Converter
-        </p>
-      </div>
     </div>
   );
 }

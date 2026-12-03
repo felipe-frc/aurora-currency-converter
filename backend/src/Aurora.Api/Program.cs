@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Threading.RateLimiting;
 using Aurora.Api.Contracts;
+using Aurora.Api.Endpoints;
 using Aurora.Api.Infrastructure;
 using Aurora.Application.EconomicIndicators;
 using Aurora.Application.ExchangeRates;
@@ -16,6 +17,36 @@ using OpenTelemetry.Trace;
 using StackExchange.Redis;
 
 var builder = WebApplication.CreateBuilder(args);
+
+if (args.Contains("--migrate-only", StringComparer.OrdinalIgnoreCase))
+{
+    var migrationConn = builder.Configuration.GetConnectionString("AuroraDb");
+    if (string.IsNullOrWhiteSpace(migrationConn))
+    {
+        Console.Error.WriteLine("ConnectionStrings:AuroraDb is required for --migrate-only.");
+        Environment.ExitCode = 1;
+        return;
+    }
+
+    try
+    {
+        var dbOptions = new DbContextOptionsBuilder<AuroraDbContext>()
+            .UseNpgsql(migrationConn, npgsql =>
+                npgsql.MigrationsAssembly(typeof(AuroraDbContext).Assembly.FullName))
+            .Options;
+
+        await using var db = new AuroraDbContext(dbOptions);
+        await db.Database.MigrateAsync();
+        Console.WriteLine("AuroraDb migrations applied successfully.");
+        return;
+    }
+    catch (Exception ex)
+    {
+        Console.Error.WriteLine($"AuroraDb migration failed: {ex.GetType().Name}. See database availability and configuration without logging credentials.");
+        Environment.ExitCode = 1;
+        return;
+    }
+}
 
 builder.WebHost.ConfigureKestrel(kestrel =>
 {
@@ -92,7 +123,11 @@ builder.Services.AddOpenTelemetry()
     .ConfigureResource(r => r.AddService("Aurora.Api", serviceVersion: "3.0.0-alpha.1"))
     .WithTracing(tracing => tracing
         .AddAspNetCoreInstrumentation()
-        .AddHttpClientInstrumentation())
+        .AddHttpClientInstrumentation(options =>
+        {
+            options.FilterHttpRequestMessage = request => request.RequestUri?.Host is not
+                ("api.eia.gov" or "apps.bea.gov");
+        }))
     .WithMetrics(metrics => metrics
         .AddAspNetCoreInstrumentation()
         .AddHttpClientInstrumentation()
@@ -101,14 +136,6 @@ builder.Services.AddOpenTelemetry()
 builder.Services.AddAuroraInfrastructure(builder.Configuration);
 
 var app = builder.Build();
-
-if (args.Contains("--migrate-only", StringComparer.OrdinalIgnoreCase))
-{
-    await using var scope = app.Services.CreateAsyncScope();
-    var db = scope.ServiceProvider.GetRequiredService<AuroraDbContext>();
-    await db.Database.MigrateAsync();
-    return;
-}
 
 app.UseMiddleware<CorrelationAndSecurityMiddleware>();
 app.UseExceptionHandler();
@@ -330,6 +357,8 @@ v1.MapGet("/economics/history", async (
                 DecimalFormatting.FormatIndicator(p.Value)))
             .ToArray()));
 });
+
+v1.MapPlatformEndpoints();
 
 await app.RunAsync();
 

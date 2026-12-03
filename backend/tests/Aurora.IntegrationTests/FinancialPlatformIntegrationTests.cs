@@ -30,6 +30,7 @@ public sealed class AuroraPlatformFixture : IAsyncLifetime
 
     public FakeExchangeRateProvider FakeFxProvider { get; } = new();
     public FakeEconomicIndicatorProvider FakeEconProvider { get; } = new();
+    public FakeCoinMetricsMarketProvider FakeCryptoProvider { get; } = new();
 
     public WebApplicationFactory<Program> Factory { get; private set; } = default!;
 
@@ -53,6 +54,16 @@ public sealed class AuroraPlatformFixture : IAsyncLifetime
                     services.RemoveAll<IEconomicIndicatorProvider>();
                     services.AddSingleton<IExchangeRateProvider>(FakeFxProvider);
                     services.AddSingleton<IEconomicIndicatorProvider>(FakeEconProvider);
+
+                    var cmDescriptor = services.FirstOrDefault(
+                        d => d.ServiceType == typeof(IMarketAssetProvider) &&
+                             d.ImplementationFactory is not null);
+                    if (cmDescriptor is not null)
+                    {
+                        services.Remove(cmDescriptor);
+                    }
+
+                    services.Insert(0, ServiceDescriptor.Singleton<IMarketAssetProvider>(FakeCryptoProvider));
                 });
             });
 
@@ -69,6 +80,74 @@ public sealed class AuroraPlatformFixture : IAsyncLifetime
         }
 
         await Task.WhenAll(Postgres.DisposeAsync().AsTask(), Redis.DisposeAsync().AsTask());
+    }
+}
+
+public sealed class FakeCoinMetricsMarketProvider : IMarketAssetProvider
+{
+    public int QuoteCalls { get; private set; }
+    public int HistoryCalls { get; private set; }
+    public string ProviderSlug => "coinmetrics";
+    public string MarketCategory => "crypto";
+    public bool IsEnabled => true;
+
+    public ProviderGovernanceInfo GovernanceInfo => new(
+        ProviderSlug,
+        "Coin Metrics Community API",
+        MarketCategory,
+        ProviderOperationalState.Active,
+        RequiresApiKey: false,
+        AllowsPublicDisplay: true,
+        AllowsRedistribution: true,
+        LicenseSummary: "CC BY-NC 4.0 (Coin Metrics Community Data)",
+        AttributionText: Aurora.Infrastructure.Providers.CoinMetricsCryptoProvider.AttributionText,
+        DocumentationUrl: "https://docs.coinmetrics.io/",
+        RateLimitSummary: "10 req/6s per IP",
+        UnavailabilityReason: null,
+        ConfigurationState: ProviderConfigurationState.Enabled,
+        HealthStatus: ProviderHealthStatus.Operational);
+
+    public Task<IReadOnlyList<MarketAssetSnapshot>> FetchQuotesAsync(
+        IReadOnlyCollection<string>? symbols,
+        CancellationToken cancellationToken)
+    {
+        QuoteCalls++;
+        var refTime = new DateTimeOffset(2026, 12, 2, 0, 0, 0, TimeSpan.Zero);
+        var ingested = DateTimeOffset.UtcNow;
+        IReadOnlyList<MarketAssetSnapshot> all =
+        [
+            new(new AssetIdentifier(AssetClass.Cryptocurrency, "GLOBAL", "BTC"), "Bitcoin", "crypto", "USD",
+                58913.25m, -683.39m, -1.1467m, 7_099_921_280.13m, 1_185_353_925_551.21m, null, null, null, 58913.25m,
+                refTime, ingested, DataGranularity.Daily, ValidityState.Valid, "Coin Metrics",
+                Aurora.Infrastructure.Providers.CoinMetricsCryptoProvider.AttributionText),
+            new(new AssetIdentifier(AssetClass.Cryptocurrency, "GLOBAL", "SOL"), "Solana", "crypto", "USD",
+                70.58m, -1.92m, -2.6455m, 792_445_061.14m, null, null, null, null, 70.58m,
+                refTime, ingested, DataGranularity.Daily, ValidityState.Valid, "Coin Metrics",
+                Aurora.Infrastructure.Providers.CoinMetricsCryptoProvider.AttributionText),
+        ];
+
+        if (symbols is { Count: > 0 })
+        {
+            var wanted = new HashSet<string>(symbols, StringComparer.OrdinalIgnoreCase);
+            return Task.FromResult<IReadOnlyList<MarketAssetSnapshot>>(all.Where(a => wanted.Contains(a.AssetId.Symbol)).ToArray());
+        }
+
+        return Task.FromResult(all);
+    }
+
+    public Task<IReadOnlyList<MarketOhlcBar>> FetchHistoryAsync(
+        string symbol,
+        DateOnly fromDate,
+        DateOnly toDate,
+        CancellationToken cancellationToken)
+    {
+        HistoryCalls++;
+        var bars = new List<MarketOhlcBar>
+        {
+            new(new DateTimeOffset(fromDate.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc), TimeSpan.Zero), 58000m, 58000m, 58000m, 58000m, 6_500_000_000m, "Coin Metrics"),
+            new(new DateTimeOffset(toDate.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc), TimeSpan.Zero), 58913.25m, 58913.25m, 58913.25m, 58913.25m, 7_099_921_280.13m, "Coin Metrics"),
+        };
+        return Task.FromResult<IReadOnlyList<MarketOhlcBar>>(bars);
     }
 }
 
@@ -135,6 +214,7 @@ public sealed class FakeEconomicIndicatorProvider : IEconomicIndicatorProvider
     public IReadOnlyCollection<EconomicSeriesDescriptor> SupportedSeries { get; } =
     [
         new("BR_SELIC_TARGET", "432", "BR", "Taxa Selic Meta", "Selic Target Rate", "% a.a.", DataGranularity.Daily, "America/Sao_Paulo", "BCB/SGS", "Fonte: Banco Central do Brasil — SGS (Dados Abertos / ODbL)"),
+        new("BR_IPCA_MONTHLY", "433", "BR", "IPCA", "IPCA", "% a.m.", DataGranularity.Monthly, "America/Sao_Paulo", "BCB/SGS", "BCB"),
     ];
 
     public Task<IReadOnlyList<EconomicIndicatorObservation>> FetchObservationsAsync(
@@ -144,7 +224,16 @@ public sealed class FakeEconomicIndicatorProvider : IEconomicIndicatorProvider
         CancellationToken cancellationToken)
     {
         FetchCalls++;
-        var d = SupportedSeries.First();
+        var d = SupportedSeries.First(s => s.IndicatorCode == indicatorCode);
+        if (indicatorCode == "BR_IPCA_MONTHLY")
+        {
+            IReadOnlyList<EconomicIndicatorObservation> inflation = new[] { (new DateOnly(2025, 1, 1), 1m), (new DateOnly(2025, 2, 1), 2m) }
+                .Where(p => p.Item1 >= fromDate && p.Item1 <= toDate)
+                .Select(p => new EconomicIndicatorObservation(d.IndicatorCode, d.SourceSeriesCode, d.CountryCode,
+                    d.NamePtBr, d.NameEnUs, d.Unit, d.Frequency, d.TimeZoneId, p.Item2, p.Item1,
+                    DateTimeOffset.UtcNow, d.Provider, d.Attribution)).ToArray();
+            return Task.FromResult(inflation);
+        }
         IReadOnlyList<EconomicIndicatorObservation> list =
         [
             new(d.IndicatorCode, d.SourceSeriesCode, d.CountryCode, d.NamePtBr, d.NameEnUs, d.Unit, d.Frequency, d.TimeZoneId, 13.25m, fromDate, DateTimeOffset.UtcNow, d.Provider, d.Attribution),
@@ -412,4 +501,34 @@ public sealed class FinancialPlatformIntegrationTests(AuroraPlatformFixture fixt
         Assert.Equal("GET", Aurora.Api.Infrastructure.LogSanitizer.SanitizeHttpMethod("get"));
         Assert.Equal("OTHER", Aurora.Api.Infrastructure.LogSanitizer.SanitizeHttpMethod("EVIL\r\nMETHOD"));
     }
+    [Fact]
+    public async Task IronOreMigration_IsTransactionalSelectiveAndIdempotent()
+    {
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AuroraDbContext>();
+        await using var transaction = await db.Database.BeginTransactionAsync();
+        CommodityObservationEntity Row(string code, DateOnly date) => new()
+        {
+            CommodityCode = code, CanonicalId = "CMDTY:GLOBAL:IRON_ORE", NamePtBr = "Iron", NameEnUs = "Iron",
+            Category = "Metals", Unit = "USD/dmtu", Currency = "USD", PriceType = "MonthlyAverage",
+            Frequency = "Monthly", Value = 90.6m, ReferenceDate = date,
+            IngestedAtUtc = DateTimeOffset.UtcNow, Provider = "World Bank Pink Sheet", Attribution = "World Bank",
+        };
+        db.CommodityObservations.AddRange(Row("WB_IRON_ORE", new(2026, 11, 1)),
+            Row("WB_IRON_ORE", new(2005, 1, 1)), Row("OTHER_IRON", new(2026, 11, 1)));
+        await db.SaveChangesAsync();
+        var migration = new Aurora.Infrastructure.Persistence.Migrations.CorrectIronOreSpotUnit();
+        var operation = Assert.Single(migration.UpOperations.OfType<Microsoft.EntityFrameworkCore.Migrations.Operations.SqlOperation>());
+        var first = await db.Database.ExecuteSqlRawAsync(operation.Sql);
+        var second = await db.Database.ExecuteSqlRawAsync(operation.Sql);
+        Assert.Equal(1, first);
+        Assert.Equal(0, second);
+        db.ChangeTracker.Clear();
+        var affected = await db.CommodityObservations.SingleAsync(x => x.CommodityCode == "WB_IRON_ORE" && x.ReferenceDate.Year == 2026);
+        Assert.Equal("USD/dmt", affected.Unit);
+        Assert.Equal(90.6m, affected.Value);
+        Assert.Equal(2, await db.CommodityObservations.CountAsync(x => x.Unit == "USD/dmtu"));
+        await transaction.RollbackAsync();
+    }
+
 }

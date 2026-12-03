@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using Aurora.Domain.Common;
 
@@ -9,6 +10,7 @@ public readonly record struct CurrencyCode
 
     public string Value { get; }
 
+    [JsonConstructor]
     public CurrencyCode(string value)
     {
         if (string.IsNullOrWhiteSpace(value))

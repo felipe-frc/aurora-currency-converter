@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Aurora.Domain.Common;
 
 namespace Aurora.Domain.ValueObjects;
@@ -9,15 +10,16 @@ public readonly record struct CurrencyPair
 
     public bool IsIdentity => Base == Quote;
 
-    public CurrencyPair(CurrencyCode baseCurrency, CurrencyCode quoteCurrency)
+    [JsonConstructor]
+    public CurrencyPair(CurrencyCode @base, CurrencyCode quote)
     {
-        if (string.IsNullOrEmpty(baseCurrency.Value) || string.IsNullOrEmpty(quoteCurrency.Value))
+        if (string.IsNullOrEmpty(@base.Value) || string.IsNullOrEmpty(quote.Value))
         {
             throw new DomainException("invalid_currency_code", "Currency pair requires initialized currency codes.");
         }
 
-        Base = baseCurrency;
-        Quote = quoteCurrency;
+        Base = @base;
+        Quote = quote;
     }
 
     public CurrencyPair Inverse() => new(Quote, Base);
@@ -33,6 +35,7 @@ public readonly record struct Money
     public decimal Amount { get; }
     public CurrencyCode Currency { get; }
 
+    [JsonConstructor]
     public Money(decimal amount, CurrencyCode currency)
     {
         if (string.IsNullOrEmpty(currency.Value))
