@@ -133,7 +133,7 @@ Migrations are versioned and applied through a dedicated one-shot migration runn
   - SSRF prevention: provider base URLs come strictly from validated startup configuration (`IOptions<ProviderOptions>` with `ValidateOnStart`), never from request parameters.
   - Fixed-window / sliding-window IP rate limiting on `/api/v1/*`, bounded batch sizes (max 25 items in `/api/v1/convert/batch`), bounded date ranges, explicit CORS origins, and RFC 9457 `ProblemDetails` without stack traces or connection strings.
 - **Observability**:
-  - Structured JSON logging with `X-Correlation-ID` propagation and secret sanitization.
+  - Structured JSON logging with `X-Correlation-ID` propagation and secret sanitization. Generic provider HttpClient loggers are disabled; HTTP traces exclude EIA/BEA query-credential hosts.
   - OpenTelemetry tracing and metrics (`http.server.request.duration`, `aurora.cache.hits`, `aurora.cache.misses`, `aurora.cache.errors`, `aurora.provider.requests`, `aurora.ingestion.duration`).
   - Liveness (`/health/live`) and Readiness (`/health/ready` verifying PostgreSQL + Redis connectivity).
 
@@ -143,7 +143,7 @@ Migrations are versioned and applied through a dedicated one-shot migration runn
 
 `compose.yaml` orchestrates isolated Aurora services on an internal bridge network:
 
-- `postgres` (`postgres:17-alpine`, internal port `5432`, health-checked via `pg_isready`, named volume `aurora_pgdata`).
+- `postgres` (`postgres:17-alpine`, internal port `5432`, health-checked via `pg_isready`, named volume `aurora_postgres_data`).
 - `redis` (`redis:7.4-alpine`, internal port `6379`, health-checked via `redis-cli ping`).
 - `migrator` (runs versioned EF Core migrations once after `postgres` is healthy, then exits `0`).
 - `api` (multi-stage non-root ASP.NET Core 10 container, starts after `migrator` completes and `redis` is healthy, exposed on localhost `8080`).

@@ -1,9 +1,9 @@
 # Aurora FX 3.0 — Matriz Permanente de Validação Financeira
 
-Este documento registra a homologação técnica ponta a ponta (**Fonte Oficial → Adapter → Normalização → PostgreSQL/Redis → API `/api/v1` → Front-end → Browser Real**) de todas as séries financeiras, econômicas, de commodities, fundamentos corporativos, criptoativos, câmbio e calculadoras da **Etapa 03** do Aurora FX 3.0.
+Este documento registra evidências técnicas internas da Etapa 03. As observações das tabelas são amostras com data de referência, não cotações em tempo real nem certificação financeira/jurídica. A revisão de 2026-12-03 substitui as aprovações anteriores de renda fixa e CoinGecko; a etapa integral permanece não homologada enquanto o escopo programático de cripto não tiver solução autorizada.
 
-- **Data da homologação local (Docker Compose real):** `2026-12-02`
-- **Integridade de dados:** 0 valores fictícios, 0 mock em produção, 0 erros de escala, 0 distorções de unidade.
+- **Data da revisão local (Docker Compose real):** `2026-12-03`
+- **Integridade verificada:** amostras oficiais, testes automatizados e fluxos reais abaixo; ausência de defeitos não é afirmada universalmente. Mocks só validam contratos de teste, não a disponibilidade externa.
 - **Regras de exibição:** valores monetários formatados via `Intl.NumberFormat` (`pt-BR` / `en-US`), índices de referência (`IC-Br`) exibidos estritamente em `pts` (nunca `BRL`), taxas diárias (Selic/CDI) preservando 6 casas decimais, PIB dos EUA normalizado de `UNIT_MULT=6` (milhões) para `USD bilhões` (exibido em trilhões + bilhões).
 
 ---
@@ -23,7 +23,7 @@ Este documento registra a homologação técnica ponta a ponta (**Fonte Oficial 
 | `WB_GOLD` | `GOLD` | World Bank Pink Sheet | `CMO-Historical-Data-Monthly.xlsx` (Monthly Prices) | `$/troy oz` | `1` | Extração OOXML nativa, `MonthlyAverage` | `USD/onça troy` | `3821` | `3821` | `US$ 3.821,00 /onça troy` | `2026-11-01` | APROVADO |
 | `WB_SILVER` | `SILVER` | World Bank Pink Sheet | `CMO-Historical-Data-Monthly.xlsx` | `$/troy oz` | `1` | Extração OOXML nativa, `MonthlyAverage` | `USD/onça troy` | `47.4` | `47.4` | `US$ 47,40 /onça troy` | `2026-11-01` | APROVADO |
 | `WB_COPPER` | `COPPER` | World Bank Pink Sheet | `CMO-Historical-Data-Monthly.xlsx` | `$/mt` | `1` | Extração OOXML nativa, `MonthlyAverage` | `USD/tonelada métrica` | `13109` | `13109` | `US$ 13.109,00 /t` | `2026-11-01` | APROVADO |
-| `WB_IRON_ORE` | `IRON_ORE` | World Bank Pink Sheet | `CMO-Historical-Data-Monthly.xlsx` | `$/dmtu` | `1` | Extração OOXML nativa, `MonthlyAverage` | `USD/dmtu` | `90.6` | `90.6` | `US$ 90,60 /dmtu` | `2026-11-01` | APROVADO |
+| `WB_IRON_ORE` | `IRON_ORE` | World Bank Pink Sheet | `CMO-Historical-Data-Monthly.xlsx` | `$/dmt` | `1` | Extração OOXML nativa, escala preservada, `MonthlyAverage` | `USD/dmt` | `90.6` | `90.6` | `US$ 90,60 /dmt` | `2026-11-01` | APROVADO |
 | `WB_COFFEE_ARABICA` | `COFFEE_ARABIC` | World Bank Pink Sheet | `CMO-Historical-Data-Monthly.xlsx` | `$/kg` | `1` | Extração OOXML nativa, `MonthlyAverage` | `USD/kg` | `7.05` | `7.05` | `US$ 7,05 /kg` | `2026-11-01` | APROVADO |
 | `WB_SOYBEANS` | `SOYBEANS` | World Bank Pink Sheet | `CMO-Historical-Data-Monthly.xlsx` | `$/mt` | `1` | Extração OOXML nativa, `MonthlyAverage` | `USD/tonelada métrica` | `508` | `508` | `US$ 508,00 /t` | `2026-11-01` | APROVADO |
 | `WB_MAIZE` | `MAIZE` | World Bank Pink Sheet | `CMO-Historical-Data-Monthly.xlsx` | `$/mt` | `1` | Extração OOXML nativa, `MonthlyAverage` | `USD/tonelada métrica` | `211.8` | `211.8` | `US$ 211,80 /t` | `2026-11-01` | APROVADO |
@@ -82,7 +82,7 @@ Este documento registra a homologação técnica ponta a ponta (**Fonte Oficial 
 | `CVM:4170` (Vale) | `CD_CVM 4170` | CVM Dados Abertos | `/api/v1/fundamentals/br/4170` (DFP/ITR ZIP) | `BRL (MIL)` | `10^3` (`ESCALA_MOEDA=MIL`) | Idem (consolidado, maior versão) | `BRL` (absoluto) | Receita `156.154.000` (mil) | `156154000000.00` | `R$ 156,15 bi` | `2026-09-30` (`ITR`) | APROVADO |
 | `SEC:AAPL` (Apple) | `CIK 0000320193` | SEC EDGAR CompanyFacts | `/api/v1/fundamentals/us/AAPL` | `USD` / `USD/shares` | `1` | Extração XBRL `us-gaap` (`10-K` / `10-Q`) | `USD` / `USD/ação` | Receita `478830000000` | `478830000000` | `US$ 478,83 bi` | `2026-09-26` (`10-K`) | APROVADO |
 | `SEC:MSFT` (Microsoft) | `CIK 0000789019` | SEC EDGAR CompanyFacts | `/api/v1/fundamentals/us/MSFT` | `USD` / `USD/shares` | `1` | Extração XBRL `us-gaap` | `USD` / `USD/ação` | Receita `92279000000` | `92279000000` | `US$ 92,28 bi` | `2026-09-30` (`10-Q`) | APROVADO |
-| `CRYPTO:GLOBAL:BTC` | `bitcoin` | CoinGecko Demo API | `/api/v1/markets/crypto` (Redis TTL `<=10m`, 0 linhas PostgreSQL) | `USD` | `1` | Cache efêmero sem persistência durável e sem CSV | `USD` | `58970.00` | `58970.000000` (`symbol=BTC`) | `US$ 58.970,00` | `2026-12-02` | APROVADO |
+| `CRYPTO:GLOBAL:BTC` | identificador local | CoinGecko Demo / TradingView | REST `isAvailable=false`; widgets TradingView | USD agregado indisponível / Binance USDT em embed | — | Sem chamada/cache/BD/CSV CoinGecko | — | — | — | Aviso explícito + favorito por identificador | `2026-12-03` | RESTRITO — NÃO HOMOLOGADO para dados programáticos |
 
 ---
 
@@ -92,9 +92,68 @@ Este documento registra a homologação técnica ponta a ponta (**Fonte Oficial 
 | :--- | :--- | :--- | ---: | ---: | :--- | :---: |
 | **1. Juros Compostos** | `R$ 10.000` + `R$ 500/mês`, `12% a.a.`, `24 meses` (`EndOfPeriod`) | $i_m = (1+0{,}12)^{1/12}-1 = 0{,}0094887929$; $VF = P(1+i_m)^{24} + A \frac{(1+i_m)^{24}-1}{i_m}$ | `R$ 25.949,29` (Juros `R$ 3.949,29`) | `25949.29` (Juros `3949.29`, `25` pts `0..24`) | `R$ 25.949,29` + eixo `Meses decorridos (0 a 24)` | APROVADO |
 | **1b. Juros Compostos (Início)** | Mesmo caso com `ContributionTiming = BeginningOfPeriod` | Aporte rende juros no próprio mês | `R$ 26.076,49` (Juros `R$ 4.076,49`) | `26076.49` (Juros `4076.49`) | `R$ 26.076,49` | APROVADO |
-| **2. Renda Fixa (CDB)** | `R$ 10.000`, `100% CDI` (`13,15% a.a.`), `12 meses` (`360 dias`), IR regressivo | Bruto `11.315,00`; IR `20%` (`181–360d`) = `263,00`; Líq. `11.052,00` | `R$ 11.052,00` (`10,52%`) | `11052.00` (`IR 20% = 263.00`) | `R$ 11.052,00` | APROVADO |
-| **2b. Renda Fixa (LCI Isenta)** | `R$ 10.000`, `90% CDI` (`11,835% a.a.`), `12 meses`, Isento IR | Bruto = Líquido = `11.183,50`, IR `0,00` | `R$ 11.183,50` (`11,835%`) | `11183.50` (`IR = 0.00`) | `R$ 11.183,50` | APROVADO |
-| **3. Comparar Cenários** | `R$ 10.000 + R$ 500/mês`, `24m`: CDB 100% CDI vs LCI 90% CDI vs IPCA+ 6% (`0,2%` custódia) | IR regressivo `17,5%` (`720d`) em tributáveis vs `0%` na LCI | Melhor líquido: `LCI/LCA 90% CDI` (`25.892,69` > `25.585,07` > `24.849,20`) | `bestNetScenarioLabel = "LCI/LCA 90% CDI"` | Destaque visual + tabela comparativa | APROVADO |
+| **2. Renda Fixa (CDB)** | `R$ 10.000`, `12% a.a.`, liquidação `2025-01-01` a `2026-01-01` | ACT/365F, 365 dias, IR 17,5%, sem IOF/taxa | Bruto `11.200,00`; IR `210,00`; líquido `10.990,00` | `10990.00` | Backend autoritativo | APROVADO no modelo explicitado |
+| **2b. Renda Fixa com aportes** | `10.000 + 500/mês`, `12% a.a.`, `2025-01-01` a `2027-01-01`, aportes finais | 25 lotes, 730 dias do inicial; IR por lote | Bruto `25.952,62`; IR `638,04`; líquido `25.314,58` | `25314.58`; última evolução igual | `R$ 25.314,58`, quatro faixas de IR | APROVADO — E2E real |
+| **3. Comparador** | `20.000 + 500/mês`, `24m`, início `2025-01-01`, CDI `13,75%` | Mesma engine/lotes; CDB 100%, LCI 90%, Tesouro prefixado 12,5% com taxa 0,2% | Líquidos: `38.320,13` / `38.663,81` / `37.601,60` | Mesmos valores; LCI continua vencedora | Tabela comparativa real | APROVADO — E2E real |
 | **4. Inflação (IPCA Real)** | `R$ 1.000`, `2024-01-01` a `2025-12-31` (série oficial BCB SGS `433`) | $\prod_{t=1}^{24}(1 + \pi_t/100) = 1{,}093017$ | `R$ 1.093,02` (`+9,3017%`, poder compra `91,4899%`) | `1093.02` (`24` meses BCB/SGS) | `R$ 1.093,02` | APROVADO |
 | **5. Rentabilidade Real** | Nominal `13,5%`, Inflação `4,5%` | Equação de Fisher: $\frac{1{,}135}{1{,}045}-1 = 8{,}612440\%$ | `8,6124%` | `8.6124%` | `8,61%` | APROVADO |
 | **6. Compras Internacionais** | `US$ 100`, câmbio `5,5788`, spread `4%`, IOF `3,5%` (Decreto nº 12.499/2025) | Base `557,88`; Spread `22,3152`; Sub `580,1952`; IOF `3,5%` = `20,3068`; Total `600,5020` | `R$ 600,50` (Taxa efetiva `6,005020`) | `600.50` (`base=557.88`, `spread=22.32`, `tax=20.31`, `allIn=6.005020`) | `R$ 600,50` + nota Decreto nº 12.499/2025 | APROVADO |
+
+## 5. Fontes, metodologia e regressões da revisão 2026-12-03
+
+### Minério e persistência
+
+Fonte: [World Bank Pink Sheet, 2026-12-02, pp. 2–3](https://thedocs.worldbank.org/en/doc/74e8be41ceb20fa0da750cda2f6b9e4e-0050012026/related/CMO-Pink-Sheet-December-2026.pdf). `IRON_ORE`, finos 62% Fe, spot CFR China, média mensal nominal, escala 1, dólares por tonelada métrica seca (`USD/dmt`); novembro/2026 = 90,6. O PDF distingue `dmt` de `dmtu` (antiga cotação por unidade de 1% Fe). [World Bank fevereiro/2012, p. 8](https://documents1.worldbank.org/curated/en/496391468337295606/pdf/667740BRI00PUB0sReview0February2012.pdf) documenta o encerramento da referência contratual brasileira e 62% desde dezembro/2008 (antes, 63,5%). Séries antigas não devem ser encadeadas como se a especificação fosse idêntica.
+
+Migration `20261203120000_CorrectIronOreSpotUnit`: UPDATE transacional e idempotente, restrito ao código/provedor/USD/MonthlyAverage/datas >= 2008-12-01. Corrigidos 17 rótulos; valores preservados entre 90,6 e 108,6. Contagens imediatamente antes/depois: 1.461 commodities, 1.554 indicadores, 0 snapshots de mercado, 71 eventos. Leituras posteriores podem acrescentar backfills oficiais. Teste em PostgreSQL confirma 1 alteração na primeira aplicação e 0 na repetição, preservando data antiga e outra série. API, cartão, gráfico e CSV real retornam `USD/dmt`; formatador mantém dmtu distinto para dados históricos legítimos. Parser OOXML preserva valores e lê shared/inline strings. A descarga direta da planilha pelo cliente de auditoria retornou 403; não houve tentativa de contornar a barreira. O PDF oficial fornece a referência independente, e a integração existente permaneceu operacional.
+
+### Renda fixa e comparador
+
+Antes: `months * 30`, uma alíquota sobre ganho agregado e CDI percentual aplicado diretamente à taxa anual; juros líquidos negativos eram zerados em um campo. Agora: datas de liquidação, dias corridos por lote, agenda real de meses e aportes datados opcionais; IOF antes do IR; faixas individuais e consolidação após liquidação. Detalhes, precisão e hipóteses estão no [contrato HTTP](api-contracts.md#8-datas-lotes-e-precisão-da-renda-fixa-revisão-2026-12-03).
+
+Legislação consultada em 2026-12-03: [Lei 11.033/2004, art. 1](https://www.planalto.gov.br/ccivil_03/_ato2004-2006/2004/lei/l11033.htm), [Receita Federal, tabela 2026](https://www.gov.br/receitafederal/pt-br/assuntos/meu-imposto-de-renda/tabelas/2026), [Decreto 6.306/2007, art. 32 e anexo compilados](https://www2.camara.leg.br/legin/fed/decret/2007/decreto-6306-14-dezembro-2007-566561-normaatualizada-pe.html), [regras do Tesouro](https://www.tesourodireto.com.br/sobre-o-tesouro/regras-e-regulamento), [B3: LCI/LCA 2026](https://borainvestir.b3.com.br/tipos-de-investimentos/renda-fixa/lci-lca-e-lc/investimentos-isentos-como-declarar-lci-e-lca-corretamente-no-imposto-de-renda-2026/). A MP 1.303/2025 teve vigência encerrada; não foi usada como regra vigente. Na sobreposição de dia 180 no resumo da Receita prevalece o art. 1 da lei: até 180 = 22,5%; 181–360 = 20%; 361–720 = 17,5%; acima de 720 = 15%. Simulações futuras assumem manutenção dessas regras.
+
+Referências independentes em Python Decimal, precisão 60, exponenciação fracionária e soma diária explícita de taxas (não chamada à engine):
+
+| Caso | Resultado esperado e verificado |
+| --- | --- |
+| Dois lotes, 10.000 por 400 dias e 5.000 por 180 dias, 12% | Bruto 16.609,78; IR 231,42 + 64,66 = 296,08; líquido 16.313,70; HTTP e última evolução iguais |
+| Resgate 15 dias, 10.000 a 12% | IOF 23,34; IR 5,25; líquido 10.018,09; interface móvel EN-US validada |
+| Resgate 29 dias | IOF 2,71; IR 19,74; líquido 10.068,00 |
+| 365 dias, 12%, taxa 0,2% | Bruto 11.200,00; taxa 21,17; IR 210,00; líquido 10.968,83 |
+| Taxa de retorno zero, custo 2%, 365 dias | Líquido 9.800,00; juros líquidos -200,00; gráfico não mascara perda |
+| 92% do CDI anual 12% | Taxa anual equivalente 10,989372%; percentual aplicado à taxa diária base 252 |
+| Juros compostos originais | 25.949,29; total aportado 22.000,00; juros 3.949,29 — preservados |
+
+Cobertura adicional: limites exatos de IR 180/181/360/361/720/721, aportes no início/fim, meses de 28/29/30/31 dias, ano bissexto, taxa zero, isenção, alíquota customizada, custo maior que rendimento, 1.200 meses, limites monetários, datas inválidas e contratos HTTP. Expectativas antigas de 6/12/24 meses foram corrigidas porque dias reais ultrapassam 180/360/720; não houve alteração para preservar resultado financeiramente errado.
+
+IPCA 2024–2025: consulta independente direta ao BCB SGS 433 retornou 24 observações; composição Decimal = 1,0930170574487165591265740170891985661003867523891 e 1.000 corrigidos = 1.093,02. Cobertura incompleta, incluindo último mês, é rejeitada. Datas informadas são normalizadas para meses inclusivos.
+
+### Licença e limite da homologação
+
+A [governança de provedores](data-providers.md#5-verificação-coingecko-demo-em-2026-12-03) substitui a alegação anterior de conformidade automática do Demo por TTL. Operações CoinGecko públicas programáticas foram bloqueadas e o adapter de chamadas/contador mensal sem durabilidade foi removido. O módulo preserva widgets TradingView, busca de identificadores e favoritos, com USDT separado de USD. A tabela própria e histórico agregado continuam indisponíveis; o escopo programático de cripto permanece não homologado. A documentação não atesta autorização jurídica inexistente ou consumo individual da conta não consultado.
+
+### Segurança, organização e infraestrutura
+
+Cinco credenciais DPAPI lidas com sucesso, valores não impressos. Busca exata em arquivos versionados, bundle de produção, logs do container e argumentos de processos encontrou zero valores dessas credenciais. Gitleaks com `--redact` verificou 115 commits sem achados; npm audit e NuGet (incluindo transitivos) sem vulnerabilidades reportadas. Mensagens HTTP e traces de EIA/BEA protegidos; erros do migrator sem conteúdo de credenciais.
+
+PostgreSQL e Redis preservados; Redis real sem RDB/AOF; migrator Exited(0), API saudável e readiness `Healthy/Ready/Connected`; frontend responde em localhost:3000. Não houve exclusão de bancos/volumes, FLUSHALL, force push, merge, tag/release ou alteração da versão.
+
+Arquivos permanentes novos: `FinancialMath.cs` (aritmética decimal compartilhada), `FixedIncomeTaxPolicy.cs` (política fiscal única) e migration seletiva do minério. `CompoundInterestCalculator` mantém apenas o contrato de compatibilidade, delegando à engine única. Não foram criados backups, ZIPs ou scripts descartáveis. Relatórios de cobertura e Playwright são artefatos ignorados das suítes existentes, não código versionado.
+
+### Resultado das suítes locais
+
+| Verificação | Evidência final local |
+| --- | --- |
+| Backend | 87 testes aprovados: 64 unitários/FsCheck, 3 arquitetura, 20 integração/HTTP/PostgreSQL/Redis; 0 reprovados |
+| Frontend | 89 testes em 19 arquivos; lint, type-check e build aprovados |
+| Coverage | Statements 85,50%; branches 72,65%; funções 77,93%; linhas 85,88%; thresholds originais 80/70/75/80 preservados |
+| Navegador | 6 E2E determinísticos e 4 E2E reais Docker aprovados; sem mocks na homologação real; CSV minério, calculadoras, lotes, IOF em 15 dias, busca, favoritos, PT-BR/EN-US, tema e móvel |
+| Segurança | Gitleaks histórico e diff com redação aprovados, npm 0 vulnerabilidades, NuGet sem vulneráveis reportados, 5 credenciais DPAPI preservadas |
+| Limitações de ferramentas | Navegador integrado indisponível (`service_info`); Chromium real usado pelo Playwright local. Inspeção visual da captura móvel executada; gráfico ajustado para rolagem horizontal, preservando legibilidade dos eixos. Aviso de bundle >500 kB permanece não bloqueante; thresholds não alterados. |
+
+Revalidação operacional: Frankfurter, BCB PTAX, BCB SGS, ECB, Eurostat, BIS, World Bank, Pink Sheet, BCB IC-Br, IBGE Calendar, calendário internacional, EIA, BLS, BEA, CVM e SEC com evidências em ingestão, metadados e fluxos reais. CVM teve catálogo renovado especificamente e SEC AMZN respondeu 200 para consulta não usada anteriormente nesta validação. SIDRA apresentou falha transitória (fallback persistido corretamente sinalizado `PartiallyOperational`); consulta direta oficial retornou 200/17 linhas em aproximadamente 1,1 s e backfill pelo endpoint existente recuperou `Operational` com sucesso em 2026-12-03. CoinGecko permanece `LicenseRestricted`, sem reteste de autenticação nem consumo de quota. O estado `Operational` da governança combina tentativas em runtime e observações persistidas; não equivale a garantir disponibilidade futura ou fonte sem atraso.
+
+Após os fluxos, commodities passaram a 1.601 por backfill oficial; indicadores 1.554, snapshots 0 e eventos 71. Nenhuma perda de dados observada. O arquivo ignorado `frontend/debug.log` é preexistente (2026-12-02) e foi preservado. Nenhum arquivo temporário ou backup foi incluído. Os checks remotos devem ser associados ao HEAD efetivo da PR; evidências de commits anteriores não aprovam automaticamente o novo HEAD.
+
+**Veredito do escopo integral:** ETAPA 03 NÃO HOMOLOGADA — CRITÉRIOS ESSENCIAIS AINDA NÃO SATISFEITOS. As correções implementadas e testadas podem ser revisadas na PR #24; tabela própria e histórico programático de cripto exigem operação expressamente autorizada. Não houve merge nem publicação de beta.

@@ -173,6 +173,7 @@ test.describe("Aurora FX 3.0 — Live Full-Stack Financial Homologation (Real Do
     // 9. Indices
     await page.goto("/markets/indices");
     await expect(page.getByText(/FOREXCOM/i).first()).toBeVisible();
+    await expect(page.locator("main .tradingview-widget-container iframe").first()).toBeVisible({ timeout: 25_000 });
 
     // 10. Crypto remains display-only: restricted JSON/history cannot be reused or exported.
     await page.goto("/markets/crypto");

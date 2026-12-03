@@ -34,7 +34,7 @@ Este documento registra a matriz oficial de governança, licenciamento, atribui�
 | **U.S. EIA Open Data v2** | `eia` | Commodities de Energia (WTI, Brent, Henry Hub, Estoques Comerciais `WCESTUS1`) | Domínio público (Governo dos EUA), gratuito com chave registrada; 3 clients HTTP isolados por rota | Sim | Sim (PostgreSQL + Redis) | `Providers__Eia__Enabled`, `Providers__Eia__ApiKey` |
 | **U.S. BLS Public Data API v2** | `bls-v2` | Macroeconomia EUA (CPI-U, Core CPI, Desemprego, Payrolls, PPI, Salário-Hora) | Domínio público (Governo dos EUA), gratuito com chave registrada | Sim | Sim (PostgreSQL + Redis) | `Providers__Bls__Enabled`, `Providers__Bls__ApiKey` |
 | **U.S. BEA NIPA API** | `bea` | Contas Nacionais EUA (PIB Nominal/Real normalizados de `UNIT_MULT=6`, Crescimento PIB, PCE, Core PCE) | Domínio público (Governo dos EUA), gratuito com chave registrada | Sim | Sim (PostgreSQL + Redis) | `Providers__Bea__Enabled`, `Providers__Bea__ApiKey` |
-| **CoinGecko Demo API** | `coingecko` | Criptoativos (15 principais moedas + histórico agregado 30D) | CoinGecko Demo Plan (gratuito, atribuição obrigatória com link `https://www.coingecko.com/en/api`, orçamento `<= 9.000/10.000` créditos/mês) | Sim | **Não** — estritamente cache efêmero em Redis (`<= 10 min`), **0 linhas** no PostgreSQL e exportação CSV bloqueada | `Providers__CoinGecko__Enabled`, `Providers__CoinGecko__ApiKey` |
+| **CoinGecko Demo API** | `coingecko` | REST de criptoativos bloqueado; exibição alternativa via TradingView | Demo sem direitos comprovados para redistribuição JSON pública | Não habilitada no Aurora | Nenhuma chamada, cache ou persistência | Credencial DPAPI preservada; não libera operações públicas |
 
 ---
 
@@ -53,3 +53,25 @@ Este documento registra a matriz oficial de governança, licenciamento, atribui�
 
 - `GET /api/v1/providers` expõe tanto `configurationState` (`Enabled`, `CredentialRequired`, `LicenseRestricted`, `Disabled`) quanto `healthStatus` real (`Operational`, `PartiallyOperational`, `TemporarilyUnavailable`, `StaleData`, `RateLimitReached`, `NotYetValidated`), `lastAttemptAtUtc`, `lastSuccessAtUtc`, `lastValidObservationDate` e `freshnessState`.
 - A validação ponta a ponta de todas as séries está registrada em [financial-validation-matrix.md](./financial-validation-matrix.md).
+
+## 5. Verificação CoinGecko Demo em 2026-12-03
+
+Fontes oficiais: [API Terms, versão 2025-09-05](https://www.coingecko.com/en/api_terms), [pricing](https://www.coingecko.com/en/api/pricing), [licenças](https://support.coingecko.com/articles/1043089972-what-are-the-differences-between-commercial-and-custom-licenses), [documentação](https://docs.coingecko.com/), [widgets autorizados](https://support.coingecko.com/articles/3869576137-can-i-use-coingecko-s-data-in-using-widgets). O endereço solicitado `/en/api/terms` não ficou acessível; foi utilizado o endereço oficial `/en/api_terms`, também vinculado pelo pricing.
+
+| Operação | Evidência e decisão técnica |
+| --- | --- |
+| Educacional / não comercial | Demo descrito como teste/exploração. Finalidade educacional não comprova direito de redistribuir respostas reutilizáveis publicamente. |
+| Website público / atribuição | Licença depende do plano (§4.1.1). Atribuição é obrigatória (§4.3), mas não concede direitos comerciais ao Demo nem licença de redistribuição. `AllowsPublicDisplay=false` significa não habilitado para este uso no Aurora, não proibição universal de qualquer uso educacional. |
+| Cache em memória / Redis / TTL | §6 condiciona armazenamento e pede atualização em até 24h e criptografia/segurança. Não existe autorização irrestrita por usar TTL de 10 minutos. Redis local real: `save=""`, `appendonly=no`; nenhuma mudança feita à persistência de outros módulos. Aurora não armazena dados CoinGecko em nenhum cache. |
+| Durável / histórico | Não habilitados. PostgreSQL sem snapshots CoinGecko; histórico próprio indisponível. |
+| JSON público / download / CSV / transformação | Sem autorização específica comprovada para dados reutilizáveis; normalizar/cachar não contorna a restrição. Endpoints retornam indisponibilidade antes de cache/BD/upstream; pesquisa não recupera snapshots restritos. Sem CSV/download. |
+| Quota | Pricing anuncia 10.000 créditos/mês e 100 chamadas/min. Franquia individual e consumo da conta não foram acessados; não são apresentados como confirmados. Código público faz zero chamadas, inclusive em detalhe/pesquisa, eliminando consumo e retries dessa integração. Contador em memória removido por não comprovar quota mensal durável. |
+| Alternativas | Widgets oficiais CoinGecko são explicitamente oferecidos para exibição gratuita. Os widgets TradingView existentes foram preservados como alternativa implementada: pares Binance em USDT, claramente distintos de preços agregados USD. Sem extração do conteúdo dos embeds ou criação de proxy. Favoritos/busca guardam identificadores próprios, sem preços restritos. |
+
+Limitação remanescente: a tabela própria de 15 criptoativos e seu histórico agregado CoinGecko não estão disponíveis. Uma autorização contratual compatível ou outra fonte expressamente licenciada é necessária para restaurar essas operações. Credencial configurada não equivale a autenticação revalidada, ingestão ou licença aprovada.
+
+## 6. Unidades e proteção de credenciais
+
+[Pink Sheet de dezembro/2026](https://thedocs.worldbank.org/en/doc/74e8be41ceb20fa0da750cda2f6b9e4e-0050012026/related/CMO-Pink-Sheet-December-2026.pdf), pp. 2–3: minério em dólares por tonelada métrica seca (`USD/dmt`), finos 62% Fe CFR China; novembro/2026 = 90,6. A especificação de 62% vale desde dezembro/2008; a antiga série contratual brasileira em dmtu (1% Fe) é distinta, conforme [World Bank, fevereiro/2012, p. 8](https://documents1.worldbank.org/curated/en/496391468337295606/pdf/667740BRI00PUB0sReview0February2012.pdf). Não foi aplicada conversão de preços. A migration corrige somente metadados de `WB_IRON_ORE`, desse provedor, USD, média mensal e datas desde 2008-12-01.
+
+EIA/BEA exigem chaves em query; os clientes removem os loggers HTTP genéricos e a instrumentação de traces exclui esses dois hosts. Métricas registram slug/status/duração, sem URLs ou credenciais. O migrator registra o tipo da falha, sem mensagem potencialmente sensível. As cinco credenciais DPAPI permanecem fora do repositório; o launcher não coloca seus valores em argumentos nem build args.
