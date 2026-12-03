@@ -1,7 +1,7 @@
 [![CI (Front-end)](https://github.com/felipe-frc/aurora-currency-converter/actions/workflows/frontend-ci.yml/badge.svg)](https://github.com/felipe-frc/aurora-currency-converter/actions/workflows/frontend-ci.yml)
 [![CI (Back-end & Containers)](https://github.com/felipe-frc/aurora-currency-converter/actions/workflows/backend-ci.yml/badge.svg)](https://github.com/felipe-frc/aurora-currency-converter/actions/workflows/backend-ci.yml)
 [![Security](https://github.com/felipe-frc/aurora-currency-converter/actions/workflows/security.yml/badge.svg)](https://github.com/felipe-frc/aurora-currency-converter/actions/workflows/security.yml)
-![Version](https://img.shields.io/badge/version-3.0.0--alpha.1-orange)
+![Version](https://img.shields.io/badge/version-3.0.0--beta.1-orange)
 ![License](https://img.shields.io/badge/license-MIT-green)
 ![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white)
@@ -15,7 +15,7 @@
 
 # 💱 Aurora FX 3.0 (Aurora Currency Converter)
 
-Plataforma full stack de inteligência financeira em evolução incremental a partir do **Aurora Currency Converter**. A versão **`v3.0.0-alpha.1`** consolida a fundação de engenharia, segurança, qualidade e arquitetura modular combinando **React 19 + TypeScript + Vite 8** no front-end com um **Monólito Modular em ASP.NET Core 10 LTS**, **PostgreSQL**, **Redis** e **Docker Compose** no back-end.
+Plataforma full stack de inteligência financeira em evolução incremental a partir do **Aurora Currency Converter**. A versão **`v3.0.0-beta.1`** consolida a fundação de engenharia, a segurança, a arquitetura modular e o portal financeiro homologado combinando **React 19 + TypeScript + Vite 8** no front-end com um **Monólito Modular em ASP.NET Core 10 LTS**, **PostgreSQL**, **Redis** e **Docker Compose** no back-end.
 
 > **Status atual de publicação:** o front-end está publicado na **Vercel** operando em modo transicional compatível; o back-end `.NET 10` + PostgreSQL + Redis está implementado, validado em CI (Testcontainers + Docker Compose) e pronto para execução local, **ainda sem deploy em nuvem em produção** (previsto nas próximas etapas).
 
@@ -696,13 +696,25 @@ npx playwright test e2e/live-portal.spec.ts
 | **Etapa 00** | Auditoria técnica integral, baseline de qualidade, segurança e análise financeira | **Concluída** |
 | **Etapa 01** | Fundação de repositório, Node 24 LTS, type-check efetivo, CI endurecido, Gitleaks, CodeQL, Dependabot e governança (PR #1) | **Concluída** |
 | **Etapa 02** | Monorepo full stack, Monólito Modular `.NET 10`, engine decimal, PostgreSQL, Redis, Frankfurter v2 + BCB PTAX/SGS, `/api/v1`, Docker Compose, Testcontainers e documentação C4/ADRs (PR #8) | **Concluída (`v3.0.0-alpha.1`)** |
-| **Etapa 03** | Portal financeiro público completo (32 indicadores macro, 18 commodities, calendário internacional de 6 fontes, 6 calculadoras decimais, CVM DFP/ITR, SEC EDGAR, cripto via Coin Metrics Community API CC BY-NC 4.0 + TradingView, governança operacional e homologação E2E real — PR #24) | **Homologada em revisão (PR #24 — apta para integração e pré-release `v3.0.0-beta.1`)** |
-| **Etapa 04** | Observabilidade avançada, testes de carga (`k6`), otimização de performance e hardening operacional | **Planejada** |
-| **Etapa 05** | Deploy de produção do back-end em nuvem, fechamento de documentação final e lançamento estável `v3.0.0` | **Planejada** |
+| **Etapa 03** | Portal financeiro público completo (32 indicadores macro, 18 commodities, calendário internacional de 6 fontes, 6 calculadoras decimais, CVM DFP/ITR, SEC EDGAR, cripto via Coin Metrics Community API CC BY-NC 4.0 + TradingView, governança operacional e homologação E2E real — PR #24) | **Concluída e integrada (PR #24 — marco `v3.0.0-beta.1`)** |
+| **Etapa 04** | Observabilidade avançada, testes de carga (`k6`), otimização de performance e hardening operacional | **Próxima etapa** |
+| **Etapa 05** | Refinamento visual, deploy de produção do back-end em nuvem, fechamento de documentação final e lançamento estável `v3.0.0` | **Planejada** |
 
 ---
 
 ## 🧾 Releases
+
+### v3.0.0-beta.1 — Financial Intelligence Portal *(Pre-release)*
+
+Marco da Etapa 03, integrada pela PR #24 após homologação automatizada e manual em 03/12/2026.
+
+- Portal financeiro com câmbio, 32 séries macroeconômicas, 18 séries de commodities, calendário econômico, seis calculadoras e fundamentos CVM/SEC;
+- Tributação por lote, datas efetivas, precisão decimal e normalização de unidades;
+- Coin Metrics Community API para 11 criptoativos, preços e volumes spot diários, capitalização disponível para sete ativos e históricos de 30/90/365 dias; uso não comercial com atribuição CC BY-NC 4.0, sem reativar CoinGecko;
+- Validação da Etapa 03: 95 testes .NET, 89 testes frontend, dez E2E (seis determinísticos e quatro ao vivo), oito verificações manuais complementares e sete quality gates obrigatórios aprovados na PR;
+- Limitações: dados de referência diários, capitalização ausente para quatro ativos, cotações tradicionais programáticas restritas por licença e eventual fallback de provedores. Backend validado localmente e em CI, ainda sem deploy em nuvem de produção.
+
+Próxima etapa: escalabilidade, observabilidade e testes de carga.
 
 ### v3.0.0-alpha.1 — Financial Platform Core *(Pre-release)*
 
