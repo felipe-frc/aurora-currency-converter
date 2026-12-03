@@ -115,6 +115,34 @@ public sealed class ProviderAndCacheTests
         Assert.Equal(1, calls);
     }
 
+    [Theory]
+    [InlineData("markets:crypto:history:BTC\r\nFORGED", "markets")]
+    [InlineData("aurora:v1:fx:latest:USD\r\nFORGED", "aurora:v1:fx:latest")]
+    [InlineData("aurora:v1:econ:history:BR_IPCA_MONTHLY:2026", "aurora:v1:econ:history")]
+    [InlineData("unknown:\r\nFORGED:namespace:key", "aurora:v1:default")]
+    public async Task CacheTelemetry_NeverIncludesRequestKeyFragments(string key, string expectedNamespace)
+    {
+        var telemetry = new CapturingTelemetry();
+        var cache = new RedisFinancialCache(telemetry, NullLogger<RedisFinancialCache>.Instance);
+        var result = await cache.GetOrCreateAsync(key, TimeSpan.FromMinutes(1),
+            _ => Task.FromResult("data"), CancellationToken.None);
+        Assert.Equal("data", result);
+        Assert.Equal(expectedNamespace, Assert.Single(telemetry.Namespaces));
+        Assert.DoesNotContain("FORGED", telemetry.Namespaces[0]);
+        Assert.DoesNotContain('\r', telemetry.Namespaces[0]);
+        Assert.DoesNotContain('\n', telemetry.Namespaces[0]);
+    }
+
+    private sealed class CapturingTelemetry : IFinancialTelemetry
+    {
+        public List<string> Namespaces { get; } = [];
+        public void RecordCacheHit(string keyNamespace) => Namespaces.Add(keyNamespace);
+        public void RecordCacheMiss(string keyNamespace) => Namespaces.Add(keyNamespace);
+        public void RecordCacheError(string keyNamespace) => Namespaces.Add(keyNamespace);
+        public void RecordProviderCall(string provider, string status, double durationMs) { }
+        public void RecordIngestionRun(string jobKey, string status, int recordsUpserted, double durationMs) { }
+    }
+
     private sealed class StubHandler(Func<HttpRequestMessage, HttpResponseMessage> responder) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>

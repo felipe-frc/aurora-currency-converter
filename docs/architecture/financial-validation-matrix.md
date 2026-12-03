@@ -145,7 +145,7 @@ Arquivos permanentes novos: `FinancialMath.cs` (aritmética decimal compartilhad
 
 | Verificação | Evidência final local |
 | --- | --- |
-| Backend | 87 testes aprovados: 64 unitários/FsCheck, 3 arquitetura, 20 integração/HTTP/PostgreSQL/Redis; 0 reprovados |
+| Backend | 91 testes aprovados: 68 unitários/FsCheck, 3 arquitetura, 20 integração/HTTP/PostgreSQL/Redis; 0 reprovados |
 | Frontend | 89 testes em 19 arquivos; lint, type-check e build aprovados |
 | Coverage | Statements 85,50%; branches 72,65%; funções 77,93%; linhas 85,88%; thresholds originais 80/70/75/80 preservados |
 | Navegador | 6 E2E determinísticos e 4 E2E reais Docker aprovados; sem mocks na homologação real; CSV minério, calculadoras, lotes, IOF em 15 dias, busca, favoritos, PT-BR/EN-US, tema e móvel |
@@ -157,3 +157,7 @@ Revalidação operacional: Frankfurter, BCB PTAX, BCB SGS, ECB, Eurostat, BIS, W
 Após os fluxos, commodities passaram a 1.601 por backfill oficial; indicadores 1.554, snapshots 0 e eventos 71. Nenhuma perda de dados observada. O arquivo ignorado `frontend/debug.log` é preexistente (2026-12-02) e foi preservado. Nenhum arquivo temporário ou backup foi incluído. Os checks remotos devem ser associados ao HEAD efetivo da PR; evidências de commits anteriores não aprovam automaticamente o novo HEAD.
 
 **Veredito do escopo integral:** ETAPA 03 NÃO HOMOLOGADA — CRITÉRIOS ESSENCIAIS AINDA NÃO SATISFEITOS. As correções implementadas e testadas podem ser revisadas na PR #24; tabela própria e histórico programático de cripto exigem operação expressamente autorizada. Não houve merge nem publicação de beta.
+
+### Correção dos alertas CodeQL de logs
+
+O primeiro CodeQL agregado do HEAD `3e1f6aa` concluiu com sucesso, mas apontou três alertas médios `cs/log-forging` (#8, #9 e #10) em código preexistente. Eles foram tratados, não ignorados: logs de failover deixam de incluir moeda/par do pedido; namespaces de cache passam a ser literais de uma lista fechada, sem símbolos, datas ou fragmentos de chaves. Quatro regressões verificam chaves com CR/LF e ausência de conteúdo injetado em telemetria. Os limites de cache, failover e rate limiting permanecem preservados. O resultado remoto definitivo deve ser conferido no HEAD que contém essa correção.
