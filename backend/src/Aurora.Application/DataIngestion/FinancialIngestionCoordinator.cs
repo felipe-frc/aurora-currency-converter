@@ -10,21 +10,27 @@ public sealed class FinancialIngestionCoordinator
     private static readonly CurrencyCode[] AnchorBases = [new("EUR"), new("USD"), new("BRL")];
 
     private readonly IFinancialDataStore _store;
+    private readonly IPlatformDataStore _platformStore;
     private readonly IReadOnlyList<IExchangeRateProvider> _fxProviders;
     private readonly IReadOnlyList<IEconomicIndicatorProvider> _economicProviders;
+    private readonly IReadOnlyList<IMarketAssetProvider> _marketProviders;
     private readonly IFinancialTelemetry _telemetry;
     private readonly ILogger<FinancialIngestionCoordinator> _logger;
 
     public FinancialIngestionCoordinator(
         IFinancialDataStore store,
+        IPlatformDataStore platformStore,
         IEnumerable<IExchangeRateProvider> fxProviders,
         IEnumerable<IEconomicIndicatorProvider> economicProviders,
+        IEnumerable<IMarketAssetProvider> marketProviders,
         IFinancialTelemetry telemetry,
         ILogger<FinancialIngestionCoordinator> logger)
     {
         _store = store;
+        _platformStore = platformStore;
         _fxProviders = fxProviders.OrderBy(p => p.Priority).ToArray();
         _economicProviders = economicProviders.ToArray();
+        _marketProviders = marketProviders.ToArray();
         _telemetry = telemetry;
         _logger = logger;
     }
@@ -139,6 +145,41 @@ public sealed class FinancialIngestionCoordinator
                 sw.Stop();
                 _telemetry.RecordIngestionRun(jobKey, "failed", 0, sw.Elapsed.TotalMilliseconds);
                 _logger.LogWarning("Economic ingestion job {JobKey} encountered a transient provider error.", jobKey);
+            }
+        }
+
+        foreach (var marketProvider in _marketProviders.Where(p => p.IsEnabled && p.GovernanceInfo.AllowsPublicDisplay && p.GovernanceInfo.AllowsRedistribution))
+        {
+            var jobKey = $"markets-latest:{marketProvider.ProviderSlug}";
+            var sw = Stopwatch.StartNew();
+            try
+            {
+                var executed = await _store.TryExecuteWithIngestionLeaseAsync(
+                    jobKey,
+                    marketProvider.ProviderSlug,
+                    async ct =>
+                    {
+                        var quotes = await marketProvider.FetchQuotesAsync(null, ct);
+                        var upserted = quotes.Count > 0
+                            ? await _platformStore.UpsertMarketSnapshotsAsync(quotes, ct)
+                            : 0;
+                        totalUpserted += upserted;
+                        return upserted;
+                    },
+                    cancellationToken);
+
+                sw.Stop();
+                _telemetry.RecordIngestionRun(jobKey, executed ? "succeeded" : "skipped_locked", totalUpserted, sw.Elapsed.TotalMilliseconds);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception)
+            {
+                sw.Stop();
+                _telemetry.RecordIngestionRun(jobKey, "failed", 0, sw.Elapsed.TotalMilliseconds);
+                _logger.LogWarning("Market ingestion job {JobKey} encountered a transient provider error.", jobKey);
             }
         }
 

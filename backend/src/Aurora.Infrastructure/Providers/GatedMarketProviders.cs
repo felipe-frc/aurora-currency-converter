@@ -27,7 +27,7 @@ public sealed class CoinGeckoCryptoProvider : IMarketAssetProvider
         AttributionText: AttributionText,
         DocumentationUrl: "https://support.coingecko.com/articles/1043089972-what-are-the-differences-between-commercial-and-custom-licenses",
         RateLimitSummary: "Published Demo quota: 10,000 credits/month, 100 requests/min (2026-12-03). Aurora makes zero calls; account-specific consumption has not been independently confirmed.",
-        UnavailabilityReason: "CoinGecko Demo programmatic quotes/history are restricted pending explicit redistribution permission. Use the official TradingView widgets above (Binance USDT pairs).",
+        UnavailabilityReason: "CoinGecko Demo programmatic quotes/history remain disabled pending explicit redistribution permission. Programmatic daily crypto data is served by Coin Metrics Community API (CC BY-NC 4.0) alongside official TradingView widgets.",
         ConfigurationState: ProviderConfigurationState.LicenseRestricted,
         HealthStatus: ProviderHealthStatus.NotYetValidated,
         KnownLimitation: _options.CoinGecko.IsOperational
@@ -257,6 +257,16 @@ public sealed class ProviderGovernanceRegistry : IProviderGovernanceRegistry
                     persistedEvidence[slug] = (r.MaxIngested, r.MaxRef.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
                 }
             }
+
+            var marketRows = _db.MarketAssetSnapshots
+                .AsNoTracking()
+                .GroupBy(m => m.Provider)
+                .Select(g => new { Provider = g.Key, MaxIngested = g.Max(x => x.IngestedAtUtc), MaxRef = g.Max(x => x.QuoteTimestamp) })
+                .ToList();
+            foreach (var r in marketRows)
+            {
+                persistedEvidence[MapProviderNameToSlug(r.Provider)] = (r.MaxIngested, r.MaxRef.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+            }
         }
         catch
         {
@@ -338,6 +348,12 @@ public sealed class ProviderGovernanceRegistry : IProviderGovernanceRegistry
         if (providerName.Contains("EIA", StringComparison.OrdinalIgnoreCase))
         {
             return "eia";
+        }
+
+        if (providerName.Contains("Coin Metrics", StringComparison.OrdinalIgnoreCase) ||
+            providerName.Contains("coinmetrics", StringComparison.OrdinalIgnoreCase))
+        {
+            return "coinmetrics";
         }
 
         return providerName.ToLowerInvariant();

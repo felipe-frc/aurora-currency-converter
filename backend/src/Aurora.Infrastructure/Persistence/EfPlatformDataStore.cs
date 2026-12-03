@@ -290,7 +290,8 @@ public sealed class EfPlatformDataStore : IPlatformDataStore
         var rows = await _db.MarketAssetSnapshots
             .AsNoTracking()
             .Where(x => x.Category == category)
-            .OrderByDescending(x => x.MarketCap ?? 0m)
+            .OrderByDescending(x => x.MarketCap ?? -1m)
+            .ThenByDescending(x => x.Volume ?? -1m)
             .ThenBy(x => x.Symbol)
             .ToListAsync(cancellationToken);
 

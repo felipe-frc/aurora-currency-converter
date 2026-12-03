@@ -22,7 +22,8 @@ public sealed record MarketAssetDetailResult(
 
 public sealed class MarketDataService
 {
-    private static readonly TimeSpan QuotesCacheTtl = TimeSpan.FromMinutes(10);
+    private static readonly TimeSpan QuotesCacheTtl = TimeSpan.FromMinutes(60);
+    private static readonly TimeSpan HistoryCacheTtl = TimeSpan.FromHours(6);
     private readonly IPlatformDataStore _platformStore;
     private readonly IFinancialDataStore _financialStore;
     private readonly IFinancialCache _cache;
@@ -70,7 +71,7 @@ public sealed class MarketDataService
         }
 
         var items = await _cache.GetOrCreateAsync(
-            $"markets:v2:{normalized}:latest",
+            $"markets:v3:{normalized}:{enabledProvider.ProviderSlug}:latest",
             QuotesCacheTtl,
             async ct =>
             {
@@ -80,7 +81,7 @@ public sealed class MarketDataService
                     if (live.Count > 0)
                     {
                         // Strictly enforce provider licensing: only persist to durable PostgreSQL
-                        // when redistribution/storage is explicitly permitted (e.g. never persist CoinGecko Demo).
+                        // when redistribution/storage is explicitly permitted.
                         if (enabledProvider.GovernanceInfo.AllowsRedistribution)
                         {
                             await _platformStore.UpsertMarketSnapshotsAsync(live, ct);
@@ -94,9 +95,16 @@ public sealed class MarketDataService
                     // Fallback to persisted snapshots only when storage is licensed
                 }
 
-                return enabledProvider.GovernanceInfo.AllowsRedistribution
-                    ? await _platformStore.GetMarketSnapshotsAsync(normalized, ct)
-                    : [];
+                if (!enabledProvider.GovernanceInfo.AllowsRedistribution)
+                {
+                    return [];
+                }
+
+                var persisted = await _platformStore.GetMarketSnapshotsAsync(normalized, ct);
+                // Never attribute legacy/other-provider snapshots to the active provider.
+                return persisted
+                    .Where(s => IsSnapshotFromProvider(s, enabledProvider))
+                    .ToArray();
             },
             cancellationToken);
 
@@ -140,22 +148,54 @@ public sealed class MarketDataService
                 []);
         }
 
-        var quotes = await enabledProvider.FetchQuotesAsync([normalizedSymbol], cancellationToken);
-        var history = await _cache.GetOrCreateAsync(
-            $"markets:{normalized}:history:{normalizedSymbol}:{fromDate:yyyyMMdd}:{toDate:yyyyMMdd}",
-            TimeSpan.FromMinutes(30),
-            ct => enabledProvider.FetchHistoryAsync(normalizedSymbol, fromDate, toDate, ct),
-            cancellationToken);
-        var quote = quotes.FirstOrDefault();
+        // Reuse cached category quotes first to avoid redundant upstream requests on asset selection.
+        var categoryQuotes = await GetCategoryQuotesAsync(normalized, cancellationToken);
+        var quote = categoryQuotes.Items.FirstOrDefault(
+            q => string.Equals(q.AssetId.Symbol, normalizedSymbol, StringComparison.OrdinalIgnoreCase));
+
+        if (quote is null)
+        {
+            try
+            {
+                var fetched = await enabledProvider.FetchQuotesAsync([normalizedSymbol], cancellationToken);
+                quote = fetched.FirstOrDefault();
+            }
+            catch (ExternalProviderException)
+            {
+                // Keep quote null and return graceful unavailability if upstream is transiently unreachable.
+            }
+        }
+
+        IReadOnlyList<MarketOhlcBar> history = [];
+        try
+        {
+            history = await _cache.GetOrCreateAsync(
+                $"markets:v3:{normalized}:{enabledProvider.ProviderSlug}:history:{normalizedSymbol}:{fromDate:yyyyMMdd}:{toDate:yyyyMMdd}",
+                HistoryCacheTtl,
+                ct => enabledProvider.FetchHistoryAsync(normalizedSymbol, fromDate, toDate, ct),
+                cancellationToken);
+        }
+        catch (ExternalProviderException)
+        {
+            // Preserve quote response even if historical series call is transiently unavailable.
+        }
 
         return new MarketAssetDetailResult(
-            quote?.AssetId.Canonical ?? $"{normalized.ToUpperInvariant()}:{normalizedSymbol}",
-            quote is not null,
-            quote is null ? $"Asset '{normalizedSymbol}' was not returned by {enabledProvider.GovernanceInfo.DisplayName}." : null,
+            quote?.AssetId.Canonical ?? $"CRYPTO:GLOBAL:{normalizedSymbol}",
+            quote is not null || history.Count > 0,
+            quote is null && history.Count == 0
+                ? $"Asset '{normalizedSymbol}' was not returned by {enabledProvider.GovernanceInfo.DisplayName}."
+                : null,
             enabledProvider.GovernanceInfo,
             quote,
             history);
     }
+
+    private static bool IsSnapshotFromProvider(MarketAssetSnapshot snapshot, IMarketAssetProvider provider) =>
+        snapshot.Provider.Equals(provider.ProviderSlug, StringComparison.OrdinalIgnoreCase) ||
+        snapshot.Provider.Equals(provider.GovernanceInfo.DisplayName, StringComparison.OrdinalIgnoreCase) ||
+        (provider.ProviderSlug.Equals("coinmetrics", StringComparison.OrdinalIgnoreCase) &&
+         snapshot.Provider.Contains("Coin Metrics", StringComparison.OrdinalIgnoreCase));
 
     public async Task<IReadOnlyList<SearchableAssetItem>> SearchAssetsAsync(
         string? query,
@@ -243,9 +283,16 @@ public sealed class MarketDataService
             foreach (var category in new[] { "br-equities", "global-equities", "indices", "crypto" })
             {
                 // Gate before consulting cache or persisted data, including stale restricted snapshots.
-                if (!_marketProviders.Any(p => p.MarketCategory == category && p.IsEnabled && p.GovernanceInfo.AllowsPublicDisplay && p.GovernanceInfo.AllowsRedistribution))
+                var activeProvider = _marketProviders.FirstOrDefault(
+                    p => p.MarketCategory == category &&
+                         p.IsEnabled &&
+                         p.GovernanceInfo.AllowsPublicDisplay &&
+                         p.GovernanceInfo.AllowsRedistribution);
+                if (activeProvider is null)
                     continue;
-                IReadOnlyList<MarketAssetSnapshot> snapshots = await _platformStore.GetMarketSnapshotsAsync(category, cancellationToken);
+                IReadOnlyList<MarketAssetSnapshot> snapshots = (await _platformStore.GetMarketSnapshotsAsync(category, cancellationToken))
+                    .Where(s => IsSnapshotFromProvider(s, activeProvider))
+                    .ToArray();
                 if (snapshots.Count == 0 && category == "crypto")
                 {
                     var liveCrypto = await GetCategoryQuotesAsync("crypto", cancellationToken);

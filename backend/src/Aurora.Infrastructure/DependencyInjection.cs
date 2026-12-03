@@ -173,6 +173,11 @@ public static class DependencyInjection
         services.AddScoped<InternationalCalendarProvider>();
         services.AddScoped<IEconomicCalendarProvider>(sp => sp.GetRequiredService<InternationalCalendarProvider>());
 
+        ConfigureResilientHttpClient<IMarketAssetProvider, CoinMetricsCryptoProvider>(
+            services,
+            "coinmetrics",
+            opts => EnsureTrailingSlash(opts.CoinMetricsBaseUrl));
+
         services.AddScoped<IMarketAssetProvider, CoinGeckoCryptoProvider>();
 
         ConfigureResilientHttpClient<SecEdgarFundamentalsProvider, SecEdgarFundamentalsProvider>(
@@ -222,12 +227,12 @@ public static class DependencyInjection
             AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate,
         });
 
-        var attemptFloor = clientName is "sec-edgar" or "cvm-open-data" or "world-bank-pink-sheet" or "bea" or "bls-v2" or "eurostat" or "bis-data"
+        var attemptFloor = clientName is "sec-edgar" or "cvm-open-data" or "world-bank-pink-sheet" or "bea" or "bls-v2" or "eurostat" or "bis-data" or "coinmetrics"
             ? 20
             : 0;
         var totalFloor = clientName is "sec-edgar" or "cvm-open-data" or "world-bank-pink-sheet"
             ? 60
-            : (clientName is "bea" or "bls-v2" or "eurostat" or "bis-data" ? 45 : 0);
+            : (clientName is "bea" or "bls-v2" or "eurostat" or "bis-data" or "coinmetrics" ? 45 : 0);
 
         AttachResilience(builder, clientName, attemptFloor, totalFloor);
 

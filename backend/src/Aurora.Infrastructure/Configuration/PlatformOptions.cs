@@ -75,6 +75,9 @@ public sealed class ProviderOptions : IValidatableObject
     [Required]
     public string BisBaseUrl { get; set; } = "https://stats.bis.org/api/v2/data/dataflow/BIS/WS_CBPOL/1.0";
 
+    [Required]
+    public string CoinMetricsBaseUrl { get; set; } = "https://community-api.coinmetrics.io/v4";
+
     public GatedProviderSettings CoinGecko { get; set; } = new()
     {
         Enabled = false,
@@ -135,6 +138,7 @@ public sealed class ProviderOptions : IValidatableObject
             (nameof(EurostatBaseUrl), EurostatBaseUrl),
             (nameof(IbgeSidraBaseUrl), IbgeSidraBaseUrl),
             (nameof(BisBaseUrl), BisBaseUrl),
+            (nameof(CoinMetricsBaseUrl), CoinMetricsBaseUrl),
             ("CoinGecko.BaseUrl", CoinGecko.BaseUrl),
             ("Brapi.BaseUrl", Brapi.BaseUrl),
             ("AlphaVantage.BaseUrl", AlphaVantage.BaseUrl),
