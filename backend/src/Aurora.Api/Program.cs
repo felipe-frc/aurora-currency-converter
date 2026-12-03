@@ -120,7 +120,7 @@ builder.Services.AddRateLimiter(options =>
 });
 
 builder.Services.AddOpenTelemetry()
-    .ConfigureResource(r => r.AddService("Aurora.Api", serviceVersion: "3.0.0-alpha.1"))
+    .ConfigureResource(r => r.AddService("Aurora.Api", serviceVersion: "3.0.0-beta.1"))
     .WithTracing(tracing => tracing
         .AddAspNetCoreInstrumentation()
         .AddHttpClientInstrumentation(options =>
