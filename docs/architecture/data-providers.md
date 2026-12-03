@@ -1,6 +1,6 @@
 # Aurora FX 3.0 — Financial Data Providers & Governance Policy
 
-Este documento registra a matriz oficial de governança, licenciamento, atribuição, cotas, separação entre estado de configuração e saúde operacional (`ConfigurationState` vs. `HealthStatus`) dos **21 provedores** catalogados no **Aurora FX 3.0**.
+Este documento registra a matriz oficial de governança, licenciamento, atribuição, cotas, separação entre estado de configuração e saúde operacional (`ConfigurationState` vs. `HealthStatus`) dos **22 provedores** catalogados no **Aurora FX 3.0**.
 
 > **Regra de Integridade**: nenhum módulo inventa cotações, variações, séries históricas ou expectativas de mercado. Provedores que exigem credencial não configurada ou licenciamento comercial para exibição pública permanecem explicitamente marcados como `CredentialRequired` ou `LicenseRestricted`.
 
@@ -24,6 +24,7 @@ Este documento registra a matriz oficial de governança, licenciamento, atribui�
 | **Calendário Internacional Oficial** | `international-calendar` | Calendário Macro Oficial (BCB Copom, BEA `.ics`, BLS `.ics`, Fed FOMC, BCE Governing Council) | Domínio Público / Dados Abertos Oficiais | Sim | Sim | `Fontes Oficiais: BCB Copom, U.S. BEA, U.S. BLS, Federal Reserve (FOMC) e BCE` | PostgreSQL + Redis (2h) |
 | **CVM Dados Abertos** | `cvm-open-data` | Companhias Abertas BR (Cadastro deduplicado + DFP/ITR contábil oficial) | Dados Abertos Governo Federal | Sim | Sim | `Fonte: CVM — Portal de Dados Abertos (Cadastro, DFP e ITR)` | Redis (cache de leitura) |
 | **SEC EDGAR** | `sec-edgar` | Fundamentos Contábeis EUA (XBRL CompanyFacts `10-K`/`10-Q`) | Domínio Público (U.S. SEC; User-Agent institucional obrigatório) | Sim | Sim | `Source: U.S. Securities and Exchange Commission (SEC EDGAR)` | Redis (cache de leitura) |
+| **Coin Metrics Community API** | `coinmetrics` | Criptoativos (11 ativos: `PriceUSD`, `volume_reported_spot_usd_1d`, `CapMrktCurUSD` quando disponível e histórico diário 1d UTC) | [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/) (uso público, educacional e não comercial autorizado com atribuição; uso comercial requer licença Pro) | Sim | Sim *(não comercial)* | `Data provided by Coin Metrics Community API (CC BY-NC 4.0 — https://docs.coinmetrics.io/)` | PostgreSQL (`market_asset_snapshots`) + Redis (60 min cotações / 6h histórico) |
 
 ---
 
@@ -68,7 +69,7 @@ Fontes oficiais: [API Terms, versão 2025-09-05](https://www.coingecko.com/en/ap
 | Quota | Pricing anuncia 10.000 créditos/mês e 100 chamadas/min. Franquia individual e consumo da conta não foram acessados; não são apresentados como confirmados. Código público faz zero chamadas, inclusive em detalhe/pesquisa, eliminando consumo e retries dessa integração. Contador em memória removido por não comprovar quota mensal durável. |
 | Alternativas | Widgets oficiais CoinGecko são explicitamente oferecidos para exibição gratuita. Os widgets TradingView existentes foram preservados como alternativa implementada: pares Binance em USDT, claramente distintos de preços agregados USD. Sem extração do conteúdo dos embeds ou criação de proxy. Favoritos/busca guardam identificadores próprios, sem preços restritos. |
 
-Limitação remanescente: a tabela própria de 15 criptoativos e seu histórico agregado CoinGecko não estão disponíveis. Uma autorização contratual compatível ou outra fonte expressamente licenciada é necessária para restaurar essas operações. Credencial configurada não equivale a autenticação revalidada, ingestão ou licença aprovada.
+Resolução (2026-12-03): o módulo programático de criptomoedas foi restaurado por meio da **Coin Metrics Community API** (`https://community-api.coinmetrics.io/v4/`, sem chave, [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/), limite de `10 req/6s` por IP), compatível com o escopo público, educacional e não comercial do Aurora FX. A CoinGecko Demo permanece estritamente bloqueada (`LicenseRestricted`), com zero chamadas, cache ou armazenamento, preservando a credencial DPAPI local sem uso. Limitações reais da camada Community: frequência diária (`1d UTC`), volume reportado spot (`volume_reported_spot_usd_1d`, não `volume_trusted_spot_usd_1d`, que retorna HTTP 403 na camada Community) e indisponibilidade de `CapMrktCurUSD` para `SOL` e `AVAX` (além de ausência eventual de observação recente para `BNB` e `DOT`, exibidos explicitamente como `—`, nunca zero).
 
 ## 6. Unidades e proteção de credenciais
 
