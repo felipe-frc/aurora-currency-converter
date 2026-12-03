@@ -71,10 +71,11 @@ export default function MarketsPage() {
   const [cryptoSort, setCryptoSort] = useState<CryptoSortKey>("marketCap");
   const [cryptoSortAsc, setCryptoSortAsc] = useState(false);
   const [selectedCrypto, setSelectedCrypto] = useState<string | null>("BTC");
+  const [cryptoDays, setCryptoDays] = useState<30 | 90 | 365>(30);
   const [nowMs] = useState(() => Date.now());
 
   const cryptoTo = new Date(nowMs).toISOString().slice(0, 10);
-  const cryptoFrom = new Date(nowMs - 30 * 86400_000).toISOString().slice(0, 10);
+  const cryptoFrom = new Date(nowMs - cryptoDays * 86400_000).toISOString().slice(0, 10);
 
   const activeTab = MARKET_TABS.find((m) => m.slug === category) ?? MARKET_TABS[0];
 
@@ -122,8 +123,15 @@ export default function MarketsPage() {
       : items;
 
     return [...filtered].sort((a, b) => {
-      const av = Number(a[cryptoSort] ?? 0);
-      const bv = Number(b[cryptoSort] ?? 0);
+      const rawA = a[cryptoSort];
+      const rawB = b[cryptoSort];
+      const aMissing = rawA === null || rawA === undefined || rawA === "";
+      const bMissing = rawB === null || rawB === undefined || rawB === "";
+      if (aMissing && bMissing) return a.symbol.localeCompare(b.symbol);
+      if (aMissing) return 1;
+      if (bMissing) return -1;
+      const av = Number(rawA);
+      const bv = Number(rawB);
       return cryptoSortAsc ? av - bv : bv - av;
     });
   }, [query.data?.items, cryptoFilter, cryptoSort, cryptoSortAsc]);
@@ -167,15 +175,27 @@ export default function MarketsPage() {
 
       {/* Authorized public market visualization via TradingView Official Widgets */}
       {category === "crypto" && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border/60 p-4 text-xs">
-          <p>{isPt
-            ? "Criptoativos: visualização autorizada via TradingView, pares Binance cotados em USDT. Não são preços agregados em USD. CoinGecko Demo: JSON, histórico e exportação bloqueados por ausência de permissão comprovada de redistribuição. Favoritos guardam apenas identificadores locais."
-            : "Crypto display uses official TradingView widgets, Binance pairs quoted in USDT. These are not aggregated USD prices. CoinGecko Demo JSON, history and exports are blocked because redistribution permission has not been established. Favorites store local identifiers only."}</p>
-          {query.data?.isAvailable !== true && <FavoriteToggleButton
-            active={isFavorite("CRYPTO:GLOBAL:BTC")}
-            onClick={() => toggleFavorite({ canonicalId: "CRYPTO:GLOBAL:BTC", symbol: "BTC", name: "Bitcoin", assetClass: "Cryptocurrency", route: "/markets/crypto" })}
-            label={isPt ? "Favoritar BTC" : "Favorite BTC"}
-          />}
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border/60 bg-card/50 p-3.5 text-xs text-muted-foreground">
+          <p>
+            {isPt
+              ? "Os widgets TradingView abaixo exibem pares spot da Binance em USDT (somente exibição, sem persistência). A tabela e os gráficos históricos programáticos utilizam preços de referência diários em USD da Coin Metrics Community API (CC BY-NC 4.0)."
+              : "TradingView widgets below display Binance USDT pairs (display-only, no persistence). The programmatic table and historical charts use daily USD reference prices from Coin Metrics Community API (CC BY-NC 4.0)."}
+          </p>
+          {query.data?.isAvailable !== true && (
+            <FavoriteToggleButton
+              active={isFavorite("CRYPTO:GLOBAL:BTC")}
+              onClick={() =>
+                toggleFavorite({
+                  canonicalId: "CRYPTO:GLOBAL:BTC",
+                  symbol: "BTC",
+                  name: "Bitcoin",
+                  assetClass: "Cryptocurrency",
+                  route: "/markets/crypto",
+                })
+              }
+              label={isPt ? "Favoritar BTC" : "Favorite BTC"}
+            />
+          )}
         </div>
       )}
       <div className="grid gap-6 lg:grid-cols-2">
@@ -562,8 +582,8 @@ export default function MarketsPage() {
                       <Info className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
                       <span>
                         {isPt
-                          ? "Cotações agregadas em USD de provedor autorizado. Os widgets TradingView acima exibem pares USDT na Binance."
-                          : "Aggregated USD prices from an authorized provider. TradingView widgets above display Binance USDT pairs."}
+                          ? "Preços de referência diários em USD (PriceUSD, 1d UTC), volume spot reportado (volume_reported_spot_usd_1d) e capitalização (CapMrktCurUSD) via Coin Metrics Community API (CC BY-NC 4.0). Variação diária calculada entre fechamentos consecutivos — não é variação móvel 24h em tempo real; métricas ausentes exibem —."
+                          : "Daily USD reference prices (PriceUSD, 1d UTC), reported spot volume (volume_reported_spot_usd_1d), and market cap (CapMrktCurUSD) via Coin Metrics Community API (CC BY-NC 4.0). Daily change compares consecutive daily closes — not rolling 24h real-time; unavailable metrics show —."}
                       </span>
                     </div>
                     <div className="relative">
@@ -585,17 +605,17 @@ export default function MarketsPage() {
                           <th className="px-4 py-3">{isPt ? "Ativo" : "Asset"}</th>
                           <th className="px-4 py-3">
                             <button type="button" onClick={() => toggleSort("price")} className="inline-flex items-center gap-1 hover:text-foreground">
-                              {isPt ? "Preço (USD)" : "Price (USD)"} <ArrowUpDown className="h-3 w-3" />
+                              {isPt ? "Preço Ref. (USD)" : "Ref. Price (USD)"} <ArrowUpDown className="h-3 w-3" />
                             </button>
                           </th>
                           <th className="px-4 py-3">
                             <button type="button" onClick={() => toggleSort("changePercent")} className="inline-flex items-center gap-1 hover:text-foreground">
-                              24h % <ArrowUpDown className="h-3 w-3" />
+                              {isPt ? "Var. Diária %" : "Daily %"} <ArrowUpDown className="h-3 w-3" />
                             </button>
                           </th>
                           <th className="px-4 py-3">
                             <button type="button" onClick={() => toggleSort("volume")} className="inline-flex items-center gap-1 hover:text-foreground">
-                              {isPt ? "Volume 24h" : "24h Volume"} <ArrowUpDown className="h-3 w-3" />
+                              {isPt ? "Volume Spot (1d)" : "Spot Vol (1d)"} <ArrowUpDown className="h-3 w-3" />
                             </button>
                           </th>
                           <th className="px-4 py-3">
@@ -603,13 +623,14 @@ export default function MarketsPage() {
                               {isPt ? "Capitalização" : "Market Cap"} <ArrowUpDown className="h-3 w-3" />
                             </button>
                           </th>
-                          <th className="px-4 py-3">{isPt ? "Atualizado" : "Updated"}</th>
+                          <th className="px-4 py-3">{isPt ? "Data Ref. (UTC)" : "Ref. Date (UTC)"}</th>
                           <th className="px-4 py-3">{isPt ? "Favorito" : "Favorite"}</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-border/40">
                         {sortedCrypto.map((asset) => {
-                          const changeVal = Number(asset.changePercent ?? 0);
+                          const hasChange = asset.changePercent !== null && asset.changePercent !== undefined && asset.changePercent !== "";
+                          const changeVal = hasChange ? Number(asset.changePercent) : 0;
                           const isSelected = selectedCrypto === asset.symbol;
                           return (
                             <tr
@@ -628,14 +649,16 @@ export default function MarketsPage() {
                               </td>
                               <td
                                 className={`px-4 py-3 font-mono tabular-nums font-medium ${
-                                  changeVal > 0
-                                    ? "text-emerald-500"
-                                    : changeVal < 0
-                                      ? "text-destructive"
-                                      : "text-muted-foreground"
+                                  !hasChange
+                                    ? "text-muted-foreground"
+                                    : changeVal > 0
+                                      ? "text-emerald-500"
+                                      : changeVal < 0
+                                        ? "text-destructive"
+                                        : "text-muted-foreground"
                                 }`}
                               >
-                                {asset.changePercent
+                                {hasChange
                                   ? formatPercent(asset.changePercent, language, 2, true)
                                   : "—"}
                               </td>
@@ -646,10 +669,12 @@ export default function MarketsPage() {
                                 {formatCompactCurrency(asset.marketCap, asset.tradingCurrency, language)}
                               </td>
                               <td className="px-4 py-3 font-mono text-[11px] text-muted-foreground">
-                                {new Date(asset.quoteTimestamp).toLocaleTimeString(isPt ? "pt-BR" : "en-US", {
-                                  hour: "2-digit",
-                                  minute: "2-digit",
-                                })}
+                                <span>{asset.quoteTimestamp.slice(0, 10)}</span>
+                                {asset.validityState === "stale" && (
+                                  <span className="ml-1.5 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-sans text-amber-600 dark:text-amber-400">
+                                    {isPt ? "Defasado" : "Stale"}
+                                  </span>
+                                )}
                               </td>
                               <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
                                 <FavoriteToggleButton
@@ -673,42 +698,88 @@ export default function MarketsPage() {
                     </table>
                   </div>
 
-                  {/* Authorized CoinGecko 30D historical chart (ephemeral Redis cache, no CSV export) */}
-                  {selectedCrypto && cryptoDetailQuery.data && cryptoDetailQuery.data.history.length > 0 && (
-                    <FinancialSeriesChart
-                      title={
-                        isPt
-                          ? `${selectedCrypto} — Histórico Agregado 30D (USD · CoinGecko Demo)`
-                          : `${selectedCrypto} — 30D Aggregated History (USD · CoinGecko Demo)`
-                      }
-                      points={cryptoDetailQuery.data.history.map((b) => ({
-                        time: b.timestamp.slice(0, 10),
-                        value: Number(b.close),
-                      }))}
-                      unit={
-                        isPt
-                          ? "Preço agregado diário em USD · Somente exibição (sem exportação CSV)"
-                          : "Daily aggregated USD price · Display-only (no CSV export)"
-                      }
-                    />
+                  {/* Coin Metrics daily historical chart with 30D / 90D / 365D timeframes */}
+                  {selectedCrypto && (
+                    <div className="space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="text-xs font-semibold text-foreground">
+                          {isPt
+                            ? `Série Histórica Diária — ${selectedCrypto} (PriceUSD · 1d UTC)`
+                            : `Daily Historical Series — ${selectedCrypto} (PriceUSD · 1d UTC)`}
+                        </p>
+                        <div className="flex gap-1.5" role="group" aria-label={isPt ? "Período do histórico cripto" : "Crypto history timeframe"}>
+                          {([30, 90, 365] as const).map((days) => (
+                            <button
+                              key={days}
+                              type="button"
+                              onClick={() => setCryptoDays(days)}
+                              className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors ${
+                                cryptoDays === days
+                                  ? "bg-primary text-primary-foreground"
+                                  : "border border-border bg-card text-muted-foreground hover:text-foreground"
+                              }`}
+                            >
+                              {days}D
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      {cryptoDetailQuery.isLoading ? (
+                        <LoadingCard label={isPt ? "Carregando série histórica diária..." : "Loading daily historical series..."} />
+                      ) : cryptoDetailQuery.error ? (
+                        <ErrorCard
+                          message={(cryptoDetailQuery.error as Error).message}
+                          onRetry={() => cryptoDetailQuery.refetch()}
+                        />
+                      ) : cryptoDetailQuery.data && cryptoDetailQuery.data.history.length > 0 ? (
+                        <FinancialSeriesChart
+                          title={
+                            isPt
+                              ? `${selectedCrypto} — Histórico Diário ${cryptoDays}D (USD · Coin Metrics)`
+                              : `${selectedCrypto} — ${cryptoDays}D Daily History (USD · Coin Metrics)`
+                          }
+                          points={cryptoDetailQuery.data.history.map((b) => ({
+                            time: b.timestamp.slice(0, 10),
+                            value: Number(b.close),
+                          }))}
+                          unit={
+                            isPt
+                              ? "Preço de referência diário em USD (1d UTC · Coin Metrics Community API · CC BY-NC 4.0)"
+                              : "Daily USD reference price (1d UTC · Coin Metrics Community API · CC BY-NC 4.0)"
+                          }
+                        />
+                      ) : null}
+                    </div>
                   )}
 
-                  {/* Mandatory CoinGecko attribution with direct hyperlink */}
+                  {/* Mandatory Coin Metrics Community API CC BY-NC 4.0 attribution */}
                   <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
                     {query.data.provider && (
                       <ProvenanceBar
                         provider={query.data.provider.displayName}
+                        timestamp={query.data.items[0]?.ingestedAtUtc}
+                        isStale={query.data.items.some((i) => i.validityState === "stale")}
                         attribution={query.data.provider.attributionText}
                       />
                     )}
-                    <a
-                      href="https://www.coingecko.com/en/api"
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
-                    >
-                      Data provided by CoinGecko <ExternalLink className="h-3 w-3" />
-                    </a>
+                    <div className="flex flex-wrap items-center gap-3">
+                      <a
+                        href="https://docs.coinmetrics.io/"
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
+                      >
+                        Coin Metrics Community API <ExternalLink className="h-3 w-3" />
+                      </a>
+                      <a
+                        href="https://creativecommons.org/licenses/by-nc/4.0/"
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
+                      >
+                        CC BY-NC 4.0 <ExternalLink className="h-3 w-3" />
+                      </a>
+                    </div>
                   </div>
                 </div>
               ) : null}
