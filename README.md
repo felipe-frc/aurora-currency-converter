@@ -29,7 +29,7 @@ Plataforma full stack de inteligência financeira em evolução incremental a pa
 
 📂 **Repositório:** [github.com/felipe-frc/aurora-currency-converter](https://github.com/felipe-frc/aurora-currency-converter)
 
-📐 **Documentação Arquitetural:** [Visão Geral (C4)](./docs/architecture/overview.md) · [Contratos `/api/v1`](./docs/architecture/api-contracts.md) · [Catálogo de Provedores](./docs/architecture/data-providers.md) · [Matriz de Validação Financeira](./docs/architecture/financial-validation-matrix.md) · [ADRs](./docs/adr/)
+📐 **Documentação Arquitetural:** [Visão Geral (C4)](./docs/architecture/overview.md) · [Contratos `/api/v1`](./docs/architecture/api-contracts.md) · [Catálogo de Provedores](./docs/architecture/data-providers.md) · [Matriz de Validação Financeira](./docs/architecture/financial-validation-matrix.md) · [Desempenho & Escalabilidade](./docs/architecture/performance-baseline.md) · [ADRs](./docs/adr/)
 
 ---
 
@@ -42,7 +42,8 @@ Plataforma full stack de inteligência financeira em evolução incremental a pa
 | **Fontes Institucionais Oficiais e Gratuitas Autorizadas** | **Implementado (Local / CI)** | Sem chave: **Frankfurter v2 (ECB)**, **BCB (PTAX, SGS, IC-Br, Copom)**, **IBGE (SIDRA 5932 + Calendário)**, **ECB Data Portal**, **Eurostat (EA21)**, **BIS**, **World Bank (Open Data + Pink Sheet)**, **CVM Dados Abertos (Cadastro + DFP/ITR)**, **SEC EDGAR (XBRL)**, **Fed FOMC**, **Coin Metrics Community API (CC BY-NC 4.0)**. Com chave gratuita via secret store local DPAPI: **EIA v2**, **BLS v2**, **BEA NIPA** (`CoinGecko Demo` permanece bloqueado por licença) |
 | **Persistência PostgreSQL + Cache Redis + Docker Compose + Secret Store DPAPI** | **Implementado (Local / CI)** | EF Core 10 com 4 migrations versionadas (`InitialCreate`, `AddFinancialIntelligenceModules`, `NormalizeFinancialUnitsAndScales`, `CorrectIronOreSpotUnit`), upserts idempotentes, cache Redis com single-flight, containers não-root isolados e scripts `Save-AuroraSecret.ps1` / `Start-AuroraLocal.ps1` (Windows DPAPI fora do repositório) |
 | **Cotações REST próprias de Ações B3 / Globais / Índices Oficiais** | **Restrito por licença comercial** | `brapi.dev`, `Alpha Vantage` e feeds oficiais de bolsa permanecem marcados como `LicenseRestricted` sem violação de termos; exibição pública no front-end via widgets oficiais TradingView *(display-only)* + fundamentos oficiais CVM/SEC |
-| **Observabilidade avançada, testes de carga (`k6`) e deploy em nuvem do back-end** | **Planejado** | Previsto para as Etapas 04 e 05 do roadmap (front-end atual na Vercel opera em modo transicional) |
+| **Desempenho, Escalabilidade Horizontal, Resiliência e Testes de Carga (`k6`)** | **Validado (Local)** | Suíte consolidada [`tests/performance/aurora-load.js`](./tests/performance/aurora-load.js), rate limiting distribuído via Redis com fallback local, coordenação de ingestão (`pg_try_advisory_xact_lock` + cooldown), escala horizontal via `Start-AuroraLocal.ps1 -Scale` (`compose.scale.yaml`), OpenTelemetry consolidado (`System.Runtime` + `Npgsql`) e relatório comparativo em [`performance-baseline.md`](./docs/architecture/performance-baseline.md) |
+| **Deploy em nuvem do back-end** | **Planejado** | Previsto para a Etapa 05 do roadmap (front-end atual na Vercel opera em modo transicional) |
 
 ---
 
