@@ -92,6 +92,7 @@ builder.Services.AddCors(options =>
     });
 });
 
+const string distributedRateLimitEvaluatedKey = "Aurora.DistributedRateLimitEvaluated";
 var permitLimit = Math.Max(1, builder.Configuration.GetValue("RateLimiting:PermitLimit", 60));
 var windowSeconds = Math.Max(1, builder.Configuration.GetValue("RateLimiting:WindowSeconds", 60));
 
@@ -107,6 +108,15 @@ builder.Services.AddRateLimiter(options =>
 
     options.AddPolicy("PublicApi", httpContext =>
     {
+        // When the Redis distributed rate limiter has already evaluated and admitted this request,
+        // do not double-count it against an independent local window (which could trigger spurious 429s
+        // across window transitions). Local limiter acts strictly as fallback when Redis is unavailable.
+        if (httpContext.Items.TryGetValue(distributedRateLimitEvaluatedKey, out var evaluated) &&
+            evaluated is true)
+        {
+            return RateLimitPartition.GetNoLimiter("distributed_enforced");
+        }
+
         var ipKey = httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
         return RateLimitPartition.GetFixedWindowLimiter(ipKey, _ => new FixedWindowRateLimiterOptions
         {
@@ -187,6 +197,9 @@ app.Use(async (context, next) =>
                     await WriteRateLimitProblemAsync(context, retryAfter, context.RequestAborted);
                     return;
                 }
+
+                // Mark as authoritatively admitted by Redis so local UseRateLimiter() does not double-count.
+                context.Items[distributedRateLimitEvaluatedKey] = true;
             }
             catch (Exception)
             {
