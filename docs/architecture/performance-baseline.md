@@ -27,7 +27,7 @@ A suíte consolidada em [aurora-load.js](../../tests/performance/aurora-load.js)
     - `progressive_and_sustained`: ramp `5 → 15 → 25 VUs` (`35 s`) + **carga sustentada `25 VUs` por `30 s`** (`10–75 s`).
     - `controlled_stress_spike_recovery`: stress `50 VUs` (`15 s`) → pico `75 VUs` (`10 s`) → recuperação `10 VUs` (`15 s`) (`75–115 s`).
     - `AURORA_RATE_LIMIT_PERMIT=500000` (mantendo o middleware de rate limiting ativo em Redis + fallback local sem cortes artificiais durante o teste de capacidade interna).
-- **Throughput ≠ usuários simultâneos:** a carga sustentada validada é de `25 VUs` (com pico validado de `75 VUs` em `0%` de erros), gerando ~`1.280 req/s` porque cada VU executa um lote de 16 endpoints por iteração com `sleep(0.25s)`.
+- **Throughput ≠ usuários simultâneos:** a carga sustentada validada é de `25 VUs` (com pico validado de `75 VUs` em `0%` de erros), gerando ~`1.292 req/s` no benchmark final de uma instância porque cada VU executa um lote de 16 endpoints por iteração com `sleep(0.25s)`.
 
 ### Comandos Reproduzíveis
 
@@ -71,7 +71,7 @@ Remove-Item Env:AURORA_RATE_LIMIT_PERMIT, Env:AURORA_INGESTION_ENABLED, Env:AURO
 
 | Métrica | Beta 1 Original | Prompt 01 | Resultado Final Corrigido (Redis RL único + Isolamento) | Variação vs. Beta 1 | Estado |
 | :--- | ---: | ---: | ---: | ---: | :---: |
-| **Throughput Total (`http_reqs/s`)** | `1.139,43 req/s` (`139.212` reqs) | `1.301,13 req/s` (`153.228` reqs) | `1.292,06 req/s` (`150.764` reqs) | **`+13,4%`** | APROVADO |
+| **Throughput Total (`http_reqs/s`)** | `1.139,43 req/s` (`139.212` reqs) | `1.301,13 req/s` (`153.228` reqs) | `1.292,06 req/s` (`150.764` reqs) | `+13,4%` descritivo (não equivalente) | APROVADO no cenário final |
 | **Throughput Bem-Sucedido (`aurora_successful_reqs/s`)** | n/d (métrica adicionada na PR #26) | n/d | `1.291,96 req/s` (`150.752` reqs) | — | APROVADO |
 | **Latência Global `p50`** | `4,71 ms` | `2,91 ms` | `3,17 ms` | **`-32,7%`** | APROVADO |
 | **Latência Global `p95`** | `17,65 ms` | `12,54 ms` | `13,04 ms` | **`-26,1%`** | APROVADO |
@@ -136,7 +136,7 @@ Executado sob configuração idêntica (`SCENARIO=full`, `2→25→50→75→10 
 
 ## 6. Observabilidade (Fase 4.8)
 
-A API consolida OpenTelemetry nativo em `Program.cs` e `AuroraMetrics.cs` (`MeterName = "Aurora.FinancialPlatform"`, versão `3.0.0-beta.1`), sem duplicação de telemetria e com cardinalidade estritamente controlada (somente literais fixos em tags):
+A API consolida OpenTelemetry nativo em `Program.cs` e `AuroraMetrics.cs` (`MeterName = "Aurora.FinancialPlatform"`, versão `3.0.0-beta.2`), sem duplicação de telemetria e com cardinalidade estritamente controlada (somente literais fixos em tags):
 
 - **Métricas customizadas:** `aurora.cache.hits`, `aurora.cache.misses`, `aurora.cache.errors`, `aurora.provider.calls`, `aurora.provider.duration`, `aurora.ingestion.runs`, `aurora.ingestion.duration`, `aurora.ratelimit.rejected` (`scope=distributed|local_fallback`), `aurora.fallback.used` (`domain`, `reason`).
 - **Métricas e traces de runtime/infra:** `AspNetCore`, `HttpClient` (com filtro de URLs sensíveis EIA/BEA), `System.Runtime` (GC, ThreadPool, CPU, working set) e `Npgsql` (pool de conexões e tempo de consulta PostgreSQL), correlacionados com logs JSON estruturados (`IncludeScopes=true`, `CorrelationId` / `TraceId`).
