@@ -1,3 +1,4 @@
+using System.Diagnostics.Metrics;
 using System.Net;
 using System.Text;
 using Aurora.Application.Abstractions;
@@ -113,6 +114,7 @@ public sealed class ProviderAndCacheTests
 
         Assert.Equal("fallback-ok", result);
         Assert.Equal(1, calls);
+        Assert.Equal(0, cache.ActiveSingleFlightKeyCount);
     }
 
     [Theory]
@@ -131,6 +133,159 @@ public sealed class ProviderAndCacheTests
         Assert.DoesNotContain("FORGED", telemetry.Namespaces[0]);
         Assert.DoesNotContain('\r', telemetry.Namespaces[0]);
         Assert.DoesNotContain('\n', telemetry.Namespaces[0]);
+    }
+
+    [Fact]
+    public async Task RefCountedGate_SerializesSameKey_AllowsParallelDistinctKeys_AndCleansUp()
+    {
+        using var metrics = new AuroraMetrics();
+        var cache = new RedisFinancialCache(metrics, NullLogger<RedisFinancialCache>.Instance, redis: null);
+
+        // 1. Concurrency on the same key: never more than 1 concurrent producer inside the instance
+        var activeProducers = 0;
+        var maxConcurrentProducers = 0;
+        var sameKeyTasks = Enumerable.Range(0, 24).Select(_ => cache.GetOrCreateAsync(
+            "aurora:v1:fx:latest:SAME",
+            TimeSpan.FromMinutes(1),
+            async ct =>
+            {
+                var current = Interlocked.Increment(ref activeProducers);
+                int snapshot;
+                while (current > (snapshot = Volatile.Read(ref maxConcurrentProducers)))
+                {
+                    Interlocked.CompareExchange(ref maxConcurrentProducers, current, snapshot);
+                }
+                await Task.Delay(5, ct);
+                Interlocked.Decrement(ref activeProducers);
+                return "ok";
+            },
+            CancellationToken.None)).ToArray();
+
+        await Task.WhenAll(sameKeyTasks);
+        Assert.Equal(1, maxConcurrentProducers);
+        Assert.Equal(0, cache.ActiveSingleFlightKeyCount);
+
+        // 2. Distinct keys execute concurrently without blocking each other
+        var key1Entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var key2Entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var t1 = cache.GetOrCreateAsync("aurora:v1:fx:latest:K1", TimeSpan.FromMinutes(1), async ct =>
+        {
+            key1Entered.SetResult();
+            await key2Entered.Task.WaitAsync(TimeSpan.FromSeconds(3), ct);
+            return "v1";
+        }, CancellationToken.None);
+
+        var t2 = cache.GetOrCreateAsync("aurora:v1:fx:latest:K2", TimeSpan.FromMinutes(1), async ct =>
+        {
+            key2Entered.SetResult();
+            await key1Entered.Task.WaitAsync(TimeSpan.FromSeconds(3), ct);
+            return "v2";
+        }, CancellationToken.None);
+
+        Assert.Equal(["v1", "v2"], await Task.WhenAll(t1, t2));
+        Assert.Equal(0, cache.ActiveSingleFlightKeyCount);
+    }
+
+    [Fact]
+    public async Task RefCountedGate_HandlesCancellationAndProducerExceptionsWithoutDeadlockOrLeak()
+    {
+        using var metrics = new AuroraMetrics();
+        var cache = new RedisFinancialCache(metrics, NullLogger<RedisFinancialCache>.Instance, redis: null);
+        const string key = "aurora:v1:fx:latest:CANCEL_EX";
+
+        // 1. Cancellation while waiting on the gate + cancellation during producer execution
+        var producerStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var producerCts = new CancellationTokenSource();
+        using var waiterCts = new CancellationTokenSource();
+
+        var producerTask = cache.GetOrCreateAsync(key, TimeSpan.FromMinutes(1), async ct =>
+        {
+            producerStarted.SetResult();
+            await Task.Delay(TimeSpan.FromSeconds(5), ct);
+            return "never";
+        }, producerCts.Token);
+
+        await producerStarted.Task.WaitAsync(TimeSpan.FromSeconds(2));
+
+        var waiterTask = cache.GetOrCreateAsync(key, TimeSpan.FromMinutes(1),
+            _ => Task.FromResult("waiter"), waiterCts.Token);
+
+        await Task.Delay(20);
+        waiterCts.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => waiterTask);
+
+        producerCts.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => producerTask);
+        Assert.Equal(0, cache.ActiveSingleFlightKeyCount);
+
+        // 2. Exception in producer releases gate for subsequent callers
+        await Assert.ThrowsAsync<InvalidOperationException>(() => cache.GetOrCreateAsync(
+            key,
+            TimeSpan.FromMinutes(1),
+            _ => Task.FromException<string>(new InvalidOperationException("boom")),
+            CancellationToken.None));
+
+        Assert.Equal(0, cache.ActiveSingleFlightKeyCount);
+
+        var recovered = await cache.GetOrCreateAsync(key, TimeSpan.FromMinutes(1),
+            _ => Task.FromResult("recovered"), CancellationToken.None);
+        Assert.Equal("recovered", recovered);
+        Assert.Equal(0, cache.ActiveSingleFlightKeyCount);
+    }
+
+    [Fact]
+    public async Task RefCountedGate_StressAcquisitionAndRemovalRaces_ZeroObjectDisposedOrLeak()
+    {
+        using var metrics = new AuroraMetrics();
+        var cache = new RedisFinancialCache(metrics, NullLogger<RedisFinancialCache>.Instance, redis: null);
+
+        // Hammer the same 4 hot keys + 200 unique keys across 48 concurrent workers
+        var workers = Enumerable.Range(0, 48).Select(workerId => Task.Run(async () =>
+        {
+            for (var i = 0; i < 40; i++)
+            {
+                var key = (i % 2 == 0)
+                    ? $"aurora:v1:fx:latest:HOT_{i % 4}"
+                    : $"aurora:v1:fx:latest:UNIQUE_{workerId}_{i}";
+                var res = await cache.GetOrCreateAsync(key, TimeSpan.FromSeconds(30), async ct =>
+                {
+                    await Task.Yield();
+                    return key;
+                }, CancellationToken.None);
+                Assert.Equal(key, res);
+            }
+        })).ToArray();
+
+        await Task.WhenAll(workers);
+        Assert.Equal(0, cache.ActiveSingleFlightKeyCount);
+    }
+
+    [Fact]
+    public void AuroraMetrics_EmitsLowCardinalityRateLimitAndFallbackCounters()
+    {
+        var recorded = new List<(string Instrument, long Value, string TagValue)>();
+        using var listener = new MeterListener();
+        listener.InstrumentPublished = (instrument, meterListener) =>
+        {
+            if (instrument.Meter.Name == AuroraMetrics.MeterName)
+            {
+                meterListener.EnableMeasurementEvents(instrument);
+            }
+        };
+        listener.SetMeasurementEventCallback<long>((instrument, measurement, tags, _) =>
+        {
+            var tagVal = tags.Length > 0 ? tags[0].Value?.ToString() ?? "" : "";
+            recorded.Add((instrument.Name, measurement, tagVal));
+        });
+        listener.Start();
+
+        using var metrics = new AuroraMetrics();
+        metrics.RecordRateLimitRejection("distributed");
+        metrics.RecordFallbackUsed("ratelimit", "redis_unavailable");
+
+        Assert.Contains(recorded, r => r.Instrument == "aurora.ratelimit.rejected" && r.Value == 1 && r.TagValue == "distributed");
+        Assert.Contains(recorded, r => r.Instrument == "aurora.fallback.used" && r.Value == 1 && r.TagValue == "ratelimit");
     }
 
     private sealed class CapturingTelemetry : IFinancialTelemetry

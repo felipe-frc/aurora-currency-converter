@@ -267,4 +267,87 @@ public sealed class PlatformEndpointsIntegrationTests : IClassFixture<AuroraPlat
             Assert.Equal("LCI 92% CDI", doc.RootElement.GetProperty("bestNetScenarioLabel").GetString());
         }
     }
+
+    [Fact]
+    public async Task SelectiveHttpCompression_CompressesPublicJsonOnly_AndSkipsHealthAndAuthHeaders()
+    {
+        using var client = _fixture.Factory.CreateClient();
+
+        // 1. Public /api/v1/currencies with Accept-Encoding: br, gzip returns compressed payload + Vary
+        using var brReq = new HttpRequestMessage(HttpMethod.Get, "/api/v1/currencies");
+        brReq.Headers.TryAddWithoutValidation("Accept-Encoding", "br, gzip");
+        var brResp = await client.SendAsync(brReq);
+        Assert.Equal(HttpStatusCode.OK, brResp.StatusCode);
+        Assert.Contains(brResp.Content.Headers.ContentEncoding, e => e is "br" or "gzip");
+        Assert.Contains("Accept-Encoding", brResp.Headers.Vary, StringComparer.OrdinalIgnoreCase);
+
+        // 2. /health/live is never compressed
+        using var healthReq = new HttpRequestMessage(HttpMethod.Get, "/health/live");
+        healthReq.Headers.TryAddWithoutValidation("Accept-Encoding", "br, gzip");
+        var healthResp = await client.SendAsync(healthReq);
+        Assert.Equal(HttpStatusCode.OK, healthResp.StatusCode);
+        Assert.Empty(healthResp.Content.Headers.ContentEncoding);
+
+        // 3. Requests carrying Authorization or Cookie headers are never compressed (BREACH defense-in-depth)
+        using var authReq = new HttpRequestMessage(HttpMethod.Get, "/api/v1/currencies");
+        authReq.Headers.TryAddWithoutValidation("Accept-Encoding", "br, gzip");
+        authReq.Headers.TryAddWithoutValidation("Authorization", "Bearer dummy-test-token");
+        var authResp = await client.SendAsync(authReq);
+        Assert.Equal(HttpStatusCode.OK, authResp.StatusCode);
+        Assert.Empty(authResp.Content.Headers.ContentEncoding);
+    }
+
+    [Fact]
+    public async Task OperationalSecurity_RejectsMalformedInputs_AndNeverLeaksSecretsOrStackTraces()
+    {
+        using var client = _fixture.Factory.CreateClient();
+
+        // 1. Malformed date range -> HTTP 400 ProblemDetails without stack trace
+        var badDate = await client.GetAsync("/api/v1/rates/history?base=USD&quote=BRL&from=not-a-date&to=2026-12-01");
+        Assert.Equal(HttpStatusCode.BadRequest, badDate.StatusCode);
+        var badDateBody = await badDate.Content.ReadAsStringAsync();
+        Assert.DoesNotContain("System.Exception", badDateBody, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("StackTrace", badDateBody, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("Password=", badDateBody, StringComparison.OrdinalIgnoreCase);
+
+        // 2. Excessive historical date range (> max allowed) -> HTTP 400 ProblemDetails
+        var wideRange = await client.GetAsync("/api/v1/rates/history?base=USD&quote=BRL&from=1900-01-01&to=2026-12-01");
+        Assert.Equal(HttpStatusCode.BadRequest, wideRange.StatusCode);
+
+        // 3. Abusive pagination (pageSize=999999) -> safely clamped or rejected without 5xx
+        var abusivePage = await client.GetAsync("/api/v1/calendar/events?from=2026-01-01&to=2026-12-31&page=1&pageSize=999999");
+        Assert.True(
+            abusivePage.StatusCode is HttpStatusCode.OK or HttpStatusCode.BadRequest,
+            $"Expected 200 (clamped) or 400, got {abusivePage.StatusCode}");
+
+        // 4. Restricted providers remain unavailable (no unauthorized activation)
+        var brEquities = await client.GetAsync("/api/v1/markets/br-equities");
+        Assert.Equal(HttpStatusCode.OK, brEquities.StatusCode);
+        using var doc = JsonDocument.Parse(await brEquities.Content.ReadAsStringAsync());
+        Assert.False(doc.RootElement.GetProperty("isAvailable").GetBoolean());
+    }
+
+    [Fact]
+    public async Task RateLimiter_IgnoresSpoofedXForwardedForHeaders()
+    {
+        using var limitedFactory = _fixture.Factory.WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("RateLimiting:PermitLimit", "3");
+            builder.UseSetting("RateLimiting:WindowSeconds", "59");
+        });
+
+        using var client = limitedFactory.CreateClient();
+        var statuses = new List<HttpStatusCode>();
+        for (var i = 0; i < 5; i++)
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Get, "/api/v1/currencies");
+            // Spoof a different X-Forwarded-For on every request — must NOT bypass rate limit
+            req.Headers.TryAddWithoutValidation("X-Forwarded-For", $"203.0.113.{i + 1}");
+            var resp = await client.SendAsync(req);
+            statuses.Add(resp.StatusCode);
+        }
+
+        Assert.Equal(3, statuses.Count(s => s == HttpStatusCode.OK));
+        Assert.Equal(2, statuses.Count(s => s == HttpStatusCode.TooManyRequests));
+    }
 }
