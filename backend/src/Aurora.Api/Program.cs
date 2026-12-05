@@ -1,8 +1,10 @@
 using System.Globalization;
+using System.IO.Compression;
 using System.Threading.RateLimiting;
 using Aurora.Api.Contracts;
 using Aurora.Api.Endpoints;
 using Aurora.Api.Infrastructure;
+using Aurora.Application.Abstractions;
 using Aurora.Application.EconomicIndicators;
 using Aurora.Application.ExchangeRates;
 using Aurora.Domain.Common;
@@ -10,6 +12,7 @@ using Aurora.Infrastructure;
 using Aurora.Infrastructure.Observability;
 using Aurora.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.ResponseCompression;
 using Microsoft.EntityFrameworkCore;
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Resources;
@@ -65,6 +68,16 @@ builder.Logging.AddJsonConsole(opts =>
 builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<GlobalProblemDetailsHandler>();
 builder.Services.AddOpenApi();
+builder.Services.AddResponseCompression(options =>
+{
+    // All /api/v1 responses are public financial datasets without user session cookies or secrets.
+    options.EnableForHttps = true;
+    options.Providers.Add<BrotliCompressionProvider>();
+    options.Providers.Add<GzipCompressionProvider>();
+    options.MimeTypes = ResponseCompressionDefaults.MimeTypes.Concat(["application/json", "application/problem+json"]);
+});
+builder.Services.Configure<BrotliCompressionProviderOptions>(opts => opts.Level = CompressionLevel.Fastest);
+builder.Services.Configure<GzipCompressionProviderOptions>(opts => opts.Level = CompressionLevel.Fastest);
 
 var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>()
     ?? ["http://localhost:5173", "http://127.0.0.1:5173", "http://localhost:4173", "http://127.0.0.1:4173", "http://localhost:3000"];
@@ -79,31 +92,17 @@ builder.Services.AddCors(options =>
     });
 });
 
-var permitLimit = builder.Configuration.GetValue("RateLimiting:PermitLimit", 60);
-var windowSeconds = builder.Configuration.GetValue("RateLimiting:WindowSeconds", 60);
+var permitLimit = Math.Max(1, builder.Configuration.GetValue("RateLimiting:PermitLimit", 60));
+var windowSeconds = Math.Max(1, builder.Configuration.GetValue("RateLimiting:WindowSeconds", 60));
 
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
     options.OnRejected = async (context, ct) =>
     {
-        context.HttpContext.Response.Headers.RetryAfter = windowSeconds.ToString(CultureInfo.InvariantCulture);
-        context.HttpContext.Response.ContentType = "application/problem+json";
-        var problem = new ProblemDetails
-        {
-            Status = StatusCodes.Status429TooManyRequests,
-            Title = "Rate limit exceeded",
-            Detail = "Too many requests from this client IP. Please retry after the indicated window.",
-            Type = "https://aurora-fx.dev/problems/rate_limit_exceeded",
-            Instance = context.HttpContext.Request.Path,
-        };
-        problem.Extensions["errorCode"] = "rate_limit_exceeded";
-        problem.Extensions["correlationId"] = context.HttpContext.TraceIdentifier;
-        await context.HttpContext.Response.WriteAsJsonAsync(
-            problem,
-            options: null,
-            contentType: "application/problem+json",
-            cancellationToken: ct);
+        context.HttpContext.RequestServices.GetService<IFinancialTelemetry>()
+            ?.RecordRateLimitRejection("local_fallback");
+        await WriteRateLimitProblemAsync(context.HttpContext, windowSeconds, ct);
     };
 
     options.AddPolicy("PublicApi", httpContext =>
@@ -111,8 +110,8 @@ builder.Services.AddRateLimiter(options =>
         var ipKey = httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
         return RateLimitPartition.GetFixedWindowLimiter(ipKey, _ => new FixedWindowRateLimiterOptions
         {
-            PermitLimit = Math.Max(1, permitLimit),
-            Window = TimeSpan.FromSeconds(Math.Max(1, windowSeconds)),
+            PermitLimit = permitLimit,
+            Window = TimeSpan.FromSeconds(windowSeconds),
             QueueLimit = 0,
             AutoReplenishment = true,
         });
@@ -123,6 +122,7 @@ builder.Services.AddOpenTelemetry()
     .ConfigureResource(r => r.AddService("Aurora.Api", serviceVersion: "3.0.0-beta.1"))
     .WithTracing(tracing => tracing
         .AddAspNetCoreInstrumentation()
+        .AddSource("Npgsql")
         .AddHttpClientInstrumentation(options =>
         {
             options.FilterHttpRequestMessage = request => request.RequestUri?.Host is not
@@ -131,6 +131,8 @@ builder.Services.AddOpenTelemetry()
     .WithMetrics(metrics => metrics
         .AddAspNetCoreInstrumentation()
         .AddHttpClientInstrumentation()
+        .AddMeter("System.Runtime")
+        .AddMeter("Npgsql")
         .AddMeter(AuroraMetrics.MeterName));
 
 builder.Services.AddAuroraInfrastructure(builder.Configuration);
@@ -146,7 +148,70 @@ if (!app.Environment.IsDevelopment())
 }
 
 app.UseCors("AuroraPublicPortal");
+
+// Distributed fixed-window rate limiting shared across horizontal API replicas via Redis.
+// Partitions strictly by Connection.RemoteIpAddress (never trusts untrusted X-Forwarded-For).
+// Automatically degrades to the local ASP.NET Core RateLimiter below if Redis is unavailable.
+const string distributedRateLimitLua = """
+    local current = redis.call('INCR', KEYS[1])
+    if current == 1 then
+      redis.call('EXPIRE', KEYS[1], tonumber(ARGV[1]))
+    end
+    return current
+    """;
+
+app.Use(async (context, next) =>
+{
+    if (context.Request.Path.StartsWithSegments("/api/v1", StringComparison.OrdinalIgnoreCase))
+    {
+        var mux = context.RequestServices.GetService<IConnectionMultiplexer>();
+        if (mux is { IsConnected: true })
+        {
+            var ipKey = context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+            var nowUnix = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            var windowBucket = nowUnix / windowSeconds;
+            var retryAfter = Math.Max(1, windowSeconds - (int)(nowUnix % windowSeconds));
+            var redisKey = $"aurora:v1:rl:{windowSeconds}:{windowBucket}:{ipKey}";
+            try
+            {
+                var db = mux.GetDatabase();
+                var count = (long)await db.ScriptEvaluateAsync(
+                    distributedRateLimitLua,
+                    [(RedisKey)redisKey],
+                    [windowSeconds + 1]);
+
+                if (count > permitLimit)
+                {
+                    context.RequestServices.GetService<IFinancialTelemetry>()
+                        ?.RecordRateLimitRejection("distributed");
+                    await WriteRateLimitProblemAsync(context, retryAfter, context.RequestAborted);
+                    return;
+                }
+            }
+            catch (Exception)
+            {
+                context.RequestServices.GetService<IFinancialTelemetry>()
+                    ?.RecordFallbackUsed("ratelimit", "redis_unavailable");
+            }
+        }
+        else if (mux is not null)
+        {
+            context.RequestServices.GetService<IFinancialTelemetry>()
+                ?.RecordFallbackUsed("ratelimit", "redis_unavailable");
+        }
+    }
+
+    await next();
+});
+
 app.UseRateLimiter();
+
+// Compress only public /api/v1 JSON responses without Authorization or Cookie headers.
+app.UseWhen(
+    ctx => ctx.Request.Path.StartsWithSegments("/api/v1", StringComparison.OrdinalIgnoreCase) &&
+           !ctx.Request.Headers.ContainsKey("Authorization") &&
+           !ctx.Request.Headers.ContainsKey("Cookie"),
+    branch => branch.UseResponseCompression());
 
 if (app.Environment.IsDevelopment())
 {
@@ -378,5 +443,27 @@ static ConvertResponseDto MapConversionResponse(Aurora.Domain.FinancialEngine.Co
 
 static int Iso4217MinorUnitsSafe(Aurora.Domain.ValueObjects.CurrencyCode code) =>
     Aurora.Domain.ValueObjects.Iso4217Catalog.GetMinorUnits(code);
+
+static async Task WriteRateLimitProblemAsync(HttpContext httpContext, int retryAfterSeconds, CancellationToken ct)
+{
+    httpContext.Response.StatusCode = StatusCodes.Status429TooManyRequests;
+    httpContext.Response.Headers.RetryAfter = retryAfterSeconds.ToString(CultureInfo.InvariantCulture);
+    httpContext.Response.ContentType = "application/problem+json";
+    var problem = new ProblemDetails
+    {
+        Status = StatusCodes.Status429TooManyRequests,
+        Title = "Rate limit exceeded",
+        Detail = "Too many requests from this client IP. Please retry after the indicated window.",
+        Type = "https://aurora-fx.dev/problems/rate_limit_exceeded",
+        Instance = httpContext.Request.Path,
+    };
+    problem.Extensions["errorCode"] = "rate_limit_exceeded";
+    problem.Extensions["correlationId"] = httpContext.TraceIdentifier;
+    await httpContext.Response.WriteAsJsonAsync(
+        problem,
+        options: null,
+        contentType: "application/problem+json",
+        cancellationToken: ct);
+}
 
 public partial class Program;

@@ -459,6 +459,24 @@ public sealed class EfFinancialDataStore : IFinancialDataStore
             return false;
         }
 
+        // Prevent staggered replicas from executing the same ingestion job back-to-back
+        // immediately after the advisory lock is released by another instance.
+        var recentCutoff = DateTimeOffset.UtcNow.AddMinutes(-2);
+        var recentlySucceeded = await _db.IngestionRuns
+            .AsNoTracking()
+            .AnyAsync(
+                r => r.JobKey == jobKey &&
+                     r.Status == "Succeeded" &&
+                     r.CompletedAtUtc != null &&
+                     r.CompletedAtUtc >= recentCutoff,
+                cancellationToken);
+
+        if (recentlySucceeded)
+        {
+            await tx.RollbackAsync(cancellationToken);
+            return false;
+        }
+
         var run = new IngestionRunEntity
         {
             Id = Guid.NewGuid(),

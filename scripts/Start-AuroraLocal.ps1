@@ -9,7 +9,8 @@
 #>
 [CmdletBinding()]
 param(
-    [switch]$Build
+    [switch]$Build,
+    [switch]$Scale
 )
 
 $ErrorActionPreference = "Stop"
@@ -102,12 +103,17 @@ try {
 
     Write-Host "Aurora FX local provider activation: CoinGeckoCredentialLoaded=$($env:AURORA_COINGECKO_ENABLED) CoinGeckoPublicApi=LicenseRestricted EIA=$($env:AURORA_EIA_ENABLED) BLS=$($env:AURORA_BLS_ENABLED) BEA=$($env:AURORA_BEA_ENABLED)" -ForegroundColor Cyan
 
-    $argsList = @("compose", "-p", "aurora-fx", "up", "-d")
+    $argsList = @("compose", "-p", "aurora-fx", "-f", "compose.yaml")
+    if ($Scale) { $argsList += @("-f", "compose.scale.yaml") }
+    $argsList += @("up", "-d")
     if ($Build) { $argsList += "--build" }
     & docker @argsList
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-    docker compose -p aurora-fx ps
+    $psArgs = @("compose", "-p", "aurora-fx", "-f", "compose.yaml")
+    if ($Scale) { $psArgs += @("-f", "compose.scale.yaml") }
+    $psArgs += "ps"
+    & docker @psArgs
 } finally {
     foreach ($varName in $sensitiveVars) {
         Remove-Item "Env:$varName" -ErrorAction SilentlyContinue

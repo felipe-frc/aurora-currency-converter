@@ -55,9 +55,12 @@ services:
       - "127.0.0.1:8080:8080"
     environment:
       ASPNETCORE_ENVIRONMENT: ${AURORA_API_ENV:-Development}
-      ConnectionStrings__AuroraDb: "Host=postgres;Port=5432;Database=${AURORA_DB_NAME:-aurora_fx};Username=${AURORA_DB_USER:-aurora};Password=${AURORA_DB_PASSWORD:?Set AURORA_DB_PASSWORD}"
+      ConnectionStrings__AuroraDb: "Host=postgres;Port=5432;Database=${AURORA_DB_NAME:-aurora_fx};Username=${AURORA_DB_USER:-aurora};Password=${AURORA_DB_PASSWORD:?Set AURORA_DB_PASSWORD};Maximum Pool Size=${AURORA_DB_MAX_POOL_SIZE:-30}"
       ConnectionStrings__Redis: "redis:6379,abortConnect=false"
       Ingestion__Enabled: "${AURORA_INGESTION_ENABLED:-true}"
+      Providers__ExternalCallsDisabled: "${AURORA_EXTERNAL_PROVIDERS_DISABLED:-false}"
+      RateLimiting__PermitLimit: "${AURORA_RATE_LIMIT_PERMIT:-60}"
+      RateLimiting__WindowSeconds: "${AURORA_RATE_LIMIT_WINDOW:-60}"
       Cors__AllowedOrigins__0: "http://localhost:3000"
       Cors__AllowedOrigins__1: "http://127.0.0.1:3000"
       Cors__AllowedOrigins__2: "http://localhost:5173"

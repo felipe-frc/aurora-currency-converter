@@ -226,6 +226,10 @@ public static class DependencyInjection
         {
             AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate,
         });
+        builder.AddHttpMessageHandler(sp => new ExternalCallIsolationHandler(
+            clientName,
+            sp.GetRequiredService<IOptions<ProviderOptions>>(),
+            sp.GetRequiredService<IFinancialTelemetry>()));
 
         var attemptFloor = clientName is "sec-edgar" or "cvm-open-data" or "world-bank-pink-sheet" or "bea" or "bls-v2" or "eurostat" or "bis-data" or "coinmetrics"
             ? 20
@@ -259,6 +263,10 @@ public static class DependencyInjection
         {
             AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate,
         });
+        builder.AddHttpMessageHandler(sp => new ExternalCallIsolationHandler(
+            clientName,
+            sp.GetRequiredService<IOptions<ProviderOptions>>(),
+            sp.GetRequiredService<IFinancialTelemetry>()));
 
         AttachResilience(builder, clientName, attemptTimeoutFloor, totalTimeoutFloor);
     }
@@ -339,4 +347,21 @@ public static class DependencyInjection
 
     private static string EnsureTrailingSlash(string url) =>
         url.Trim().EndsWith('/') ? url.Trim() : $"{url.Trim()}/";
+
+    private sealed class ExternalCallIsolationHandler(
+        string clientName,
+        IOptions<ProviderOptions> options,
+        IFinancialTelemetry telemetry) : DelegatingHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            if (options.Value.ExternalCallsDisabled)
+            {
+                telemetry.RecordProviderCall(clientName, "isolated_blocked", 0);
+                throw new HttpRequestException($"External provider calls are disabled in isolated benchmark mode ({clientName}).");
+            }
+
+            return base.SendAsync(request, cancellationToken);
+        }
+    }
 }
