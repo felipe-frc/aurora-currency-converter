@@ -15,19 +15,59 @@ function useTradingViewScript(
       return;
     }
 
-    el.innerHTML = "";
-    const widgetDiv = document.createElement("div");
-    widgetDiv.className = "tradingview-widget-container__widget";
-    el.appendChild(widgetDiv);
+    let cancelled = false;
+    let idleHandle: number | null = null;
+    let observer: IntersectionObserver | null = null;
 
-    const script = document.createElement("script");
-    script.src = scriptSrc;
-    script.type = "text/javascript";
-    script.async = true;
-    script.innerHTML = serialized;
-    el.appendChild(script);
+    const mountScript = () => {
+      if (cancelled) return;
+      el.innerHTML = "";
+      const widgetDiv = document.createElement("div");
+      widgetDiv.className = "tradingview-widget-container__widget";
+      el.appendChild(widgetDiv);
+
+      const script = document.createElement("script");
+      script.src = scriptSrc;
+      script.type = "text/javascript";
+      script.async = true;
+      script.innerHTML = serialized;
+      el.appendChild(script);
+    };
+
+    const scheduleMount = () => {
+      if (typeof window.requestIdleCallback === "function") {
+        idleHandle = window.requestIdleCallback(mountScript, { timeout: 600 });
+      } else {
+        idleHandle = window.setTimeout(mountScript, 100);
+      }
+    };
+
+    if (typeof IntersectionObserver === "function") {
+      observer = new IntersectionObserver(
+        (entries) => {
+          if (entries.some((entry) => entry.isIntersecting)) {
+            observer?.disconnect();
+            observer = null;
+            scheduleMount();
+          }
+        },
+        { rootMargin: "200px" }
+      );
+      observer.observe(el);
+    } else {
+      scheduleMount();
+    }
 
     return () => {
+      cancelled = true;
+      observer?.disconnect();
+      if (idleHandle !== null) {
+        if (typeof window.cancelIdleCallback === "function") {
+          window.cancelIdleCallback(idleHandle);
+        } else {
+          window.clearTimeout(idleHandle);
+        }
+      }
       el.innerHTML = "";
     };
   }, [containerRef, scriptSrc, serialized]);
@@ -61,7 +101,7 @@ export function TradingViewTickerTape() {
 
   return (
     <div className="overflow-hidden rounded-2xl border border-border/60 bg-card/60 p-2 backdrop-blur-md">
-      <div ref={ref} className="tradingview-widget-container" />
+      <div ref={ref} className="tradingview-widget-container h-[78px] overflow-hidden" />
       <p className="mt-1 px-2 text-right text-[10px] text-muted-foreground">
         {isPt
           ? "Widget oficial TradingView (somente exibição, cotações atrasadas/indicativas; SPXUSD/NSXUSD/DJI são referências CFD FOREXCOM)"

@@ -159,11 +159,10 @@ export function PortalLayout({ children }: { children: ReactNode }) {
                         </p>
                       </div>
                       <span
-                        className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
-                          asset.isAvailable
+                        className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${asset.isAvailable
                             ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
                             : "bg-amber-500/15 text-amber-600 dark:text-amber-400"
-                        }`}
+                          }`}
                       >
                         {localizeAssetClass(asset.assetClass, language)}
                       </span>
@@ -177,9 +176,9 @@ export function PortalLayout({ children }: { children: ReactNode }) {
 
         <nav
           aria-label="Portal Navigation"
-          className={`${mobileOpen ? "block" : "hidden"} border-t border-border/40 lg:block`}
+          className={`${mobileOpen ? "block" : "hidden"} border-t border-border/40 lg:block lg:pr-24`}
         >
-          <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-1 px-4 py-2">
+          <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-1 px-4 py-2 lg:flex-nowrap lg:overflow-x-auto">
             {navItems.map((item) => {
               const Icon = item.icon;
               const isActive =
@@ -191,11 +190,10 @@ export function PortalLayout({ children }: { children: ReactNode }) {
                   key={item.href}
                   href={item.href}
                   onClick={() => setMobileOpen(false)}
-                  className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
-                    isActive
+                  className={`inline-flex shrink-0 whitespace-nowrap items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${isActive
                       ? "bg-primary/15 text-primary border border-primary/30"
                       : "text-muted-foreground hover:bg-accent hover:text-foreground"
-                  }`}
+                    }`}
                 >
                   <Icon className="h-3.5 w-3.5" />
                   <span>{item.label}</span>
@@ -206,7 +204,7 @@ export function PortalLayout({ children }: { children: ReactNode }) {
         </nav>
       </header>
 
-      <main className="mx-auto max-w-7xl px-4 py-6">{children}</main>
+      <main className="mx-auto min-h-[calc(100vh-14rem)] max-w-7xl px-4 py-6">{children}</main>
 
       <footer className="mt-12 border-t border-border/50 bg-card/40 py-6 text-center text-xs text-muted-foreground">
         <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-2 px-4 sm:flex-row">

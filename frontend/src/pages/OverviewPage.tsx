@@ -151,6 +151,7 @@ export default function OverviewPage() {
                 {t.nav.fx} →
               </Link>
             </div>
+            <div className="min-h-[124px]">
             {ratesQuery.isLoading ? (
               <LoadingCard />
             ) : ratesQuery.data ? (
@@ -179,6 +180,7 @@ export default function OverviewPage() {
             ) : (
               <EmptyCard message={isPt ? "Cotações cambiais indisponíveis no momento." : "FX rates currently unavailable."} />
             )}
+            </div>
           </section>
 
           {/* Macro Indicators */}
@@ -192,6 +194,7 @@ export default function OverviewPage() {
                 {t.nav.economics} →
               </Link>
             </div>
+            <div className="min-h-[264px]">
             {econQuery.isLoading ? (
               <LoadingCard />
             ) : overviewIndicators.length > 0 ? (
@@ -224,6 +227,7 @@ export default function OverviewPage() {
             ) : (
               <EmptyCard message={isPt ? "Indicadores macroeconômicos aguardando ingestão inicial." : "Macro indicators awaiting initial ingestion."} />
             )}
+            </div>
           </section>
 
           {/* Commodities + Calendar */}
@@ -238,6 +242,7 @@ export default function OverviewPage() {
                   {t.nav.commodities} →
                 </Link>
               </div>
+              <div className="min-h-[404px]">
               {commoditiesQuery.isLoading ? (
                 <LoadingCard />
               ) : overviewCommodities.length > 0 ? (
@@ -270,6 +275,7 @@ export default function OverviewPage() {
               ) : (
                 <EmptyCard message={isPt ? "Séries oficiais de commodities aguardando ingestão." : "Commodity series awaiting ingestion."} />
               )}
+              </div>
             </section>
 
             <section className="space-y-3">
@@ -282,6 +288,7 @@ export default function OverviewPage() {
                   {t.nav.calendar} →
                 </Link>
               </div>
+              <div className="min-h-[404px]">
               {calendarQuery.isLoading ? (
                 <LoadingCard />
               ) : calendarQuery.data && calendarQuery.data.items.length > 0 ? (
@@ -303,6 +310,7 @@ export default function OverviewPage() {
               ) : (
                 <EmptyCard message={t.calendar.noEvents} />
               )}
+              </div>
             </section>
           </div>
         </>
