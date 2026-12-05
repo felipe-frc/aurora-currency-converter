@@ -60,7 +60,11 @@ public sealed class ExchangeRateService
     }
 
     public Task<IReadOnlyList<CurrencyMetadata>> GetCurrenciesAsync(CancellationToken cancellationToken) =>
-        _store.GetActiveCurrenciesAsync(cancellationToken);
+        _cache.GetOrCreateAsync(
+            "aurora:v1:currencies:active",
+            TimeSpan.FromHours(1),
+            ct => _store.GetActiveCurrenciesAsync(ct),
+            cancellationToken);
 
     public async Task<LatestRatesSnapshot> GetLatestRatesAsync(
         string baseCurrencyInput,

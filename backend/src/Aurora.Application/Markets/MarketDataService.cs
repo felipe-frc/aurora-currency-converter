@@ -209,10 +209,14 @@ public sealed class MarketDataService
 
         var results = new List<SearchableAssetItem>();
 
-        // 1. Currencies (always active via Frankfurter/PTAX)
+        // 1. Currencies (always active via Frankfurter/PTAX; reuse Redis cache)
         if (classFilter is null or "FX" or "FIATCURRENCY")
         {
-            var currencies = await _financialStore.GetActiveCurrenciesAsync(cancellationToken);
+            var currencies = await _cache.GetOrCreateAsync(
+                "aurora:v1:currencies:active",
+                TimeSpan.FromHours(1),
+                ct => _financialStore.GetActiveCurrenciesAsync(ct),
+                cancellationToken);
             foreach (var c in currencies)
             {
                 if (Matches(q, c.Code.Value, c.NamePtBr, c.NameEnUs, $"FX:GLOBAL:{c.Code.Value}"))
@@ -290,14 +294,11 @@ public sealed class MarketDataService
                          p.GovernanceInfo.AllowsRedistribution);
                 if (activeProvider is null)
                     continue;
-                IReadOnlyList<MarketAssetSnapshot> snapshots = (await _platformStore.GetMarketSnapshotsAsync(category, cancellationToken))
+                // Reuse the cached category quotes (Redis 60m) to avoid uncached DB scans per search call.
+                var categoryResult = await GetCategoryQuotesAsync(category, cancellationToken);
+                var snapshots = categoryResult.Items
                     .Where(s => IsSnapshotFromProvider(s, activeProvider))
                     .ToArray();
-                if (snapshots.Count == 0 && category == "crypto")
-                {
-                    var liveCrypto = await GetCategoryQuotesAsync("crypto", cancellationToken);
-                    snapshots = liveCrypto.Items;
-                }
 
                 foreach (var s in snapshots)
                 {
