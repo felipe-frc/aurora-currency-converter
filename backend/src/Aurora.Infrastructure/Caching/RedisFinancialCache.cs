@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Text.Json;
 using Aurora.Application.Abstractions;
 using Microsoft.Extensions.Logging;
@@ -12,7 +11,14 @@ public sealed class RedisFinancialCache : IFinancialCache
     private readonly IConnectionMultiplexer? _redis;
     private readonly IFinancialTelemetry _telemetry;
     private readonly ILogger<RedisFinancialCache> _logger;
-    private readonly ConcurrentDictionary<string, SemaphoreSlim> _singleFlightLocks = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, RefCountedGate> _singleFlightLocks = new(StringComparer.Ordinal);
+    private readonly object _gateSync = new();
+
+    private sealed class RefCountedGate
+    {
+        public SemaphoreSlim Semaphore { get; } = new(1, 1);
+        public int RefCount;
+    }
 
     public RedisFinancialCache(
         IFinancialTelemetry telemetry,
@@ -22,6 +28,17 @@ public sealed class RedisFinancialCache : IFinancialCache
         _redis = redis;
         _telemetry = telemetry;
         _logger = logger;
+    }
+
+    public int ActiveSingleFlightKeyCount
+    {
+        get
+        {
+            lock (_gateSync)
+            {
+                return _singleFlightLocks.Count;
+            }
+        }
     }
 
     public async Task<T> GetOrCreateAsync<T>(
@@ -39,10 +56,13 @@ public sealed class RedisFinancialCache : IFinancialCache
             return cached;
         }
 
-        var gate = _singleFlightLocks.GetOrAdd(key, static _ => new SemaphoreSlim(1, 1));
-        await gate.WaitAsync(cancellationToken);
+        var gate = AcquireGate(key);
+        var entered = false;
         try
         {
+            await gate.Semaphore.WaitAsync(cancellationToken);
+            entered = true;
+
             cached = await TryReadFromRedisAsync<T>(key, keyNamespace);
             if (cached is not null)
             {
@@ -57,7 +77,48 @@ public sealed class RedisFinancialCache : IFinancialCache
         }
         finally
         {
-            gate.Release();
+            if (entered)
+            {
+                gate.Semaphore.Release();
+            }
+
+            ReleaseGate(key, gate);
+        }
+    }
+
+    private RefCountedGate AcquireGate(string key)
+    {
+        lock (_gateSync)
+        {
+            if (!_singleFlightLocks.TryGetValue(key, out var gate))
+            {
+                gate = new RefCountedGate();
+                _singleFlightLocks[key] = gate;
+            }
+
+            gate.RefCount++;
+            return gate;
+        }
+    }
+
+    private void ReleaseGate(string key, RefCountedGate gate)
+    {
+        var shouldDispose = false;
+        lock (_gateSync)
+        {
+            gate.RefCount--;
+            if (gate.RefCount <= 0 &&
+                _singleFlightLocks.TryGetValue(key, out var current) &&
+                ReferenceEquals(current, gate))
+            {
+                _singleFlightLocks.Remove(key);
+                shouldDispose = true;
+            }
+        }
+
+        if (shouldDispose)
+        {
+            gate.Semaphore.Dispose();
         }
     }
 
@@ -97,7 +158,14 @@ public sealed class RedisFinancialCache : IFinancialCache
                 return null;
             }
 
-            return JsonSerializer.Deserialize<T>((string)value!, JsonOptions);
+            // Deserialize directly from UTF-8 bytes to avoid intermediate UTF-16 string allocations.
+            var bytes = (byte[]?)value;
+            if (bytes is null || bytes.Length == 0)
+            {
+                return null;
+            }
+
+            return JsonSerializer.Deserialize<T>(bytes, JsonOptions);
         }
         catch (Exception)
         {
@@ -117,7 +185,7 @@ public sealed class RedisFinancialCache : IFinancialCache
 
         try
         {
-            var serialized = JsonSerializer.Serialize(payload, JsonOptions);
+            var serialized = JsonSerializer.SerializeToUtf8Bytes(payload, JsonOptions);
             var db = _redis.GetDatabase();
             await db.StringSetAsync(key, serialized, ttl);
         }
@@ -134,6 +202,7 @@ public sealed class RedisFinancialCache : IFinancialCache
         // Return literals only: this also bounds telemetry cardinality on public endpoints.
         return key switch
         {
+            _ when key.StartsWith("aurora:v1:currencies", StringComparison.Ordinal) => "aurora:v1:currencies",
             _ when key.StartsWith("aurora:v1:fx:latest:", StringComparison.Ordinal) => "aurora:v1:fx:latest",
             _ when key.StartsWith("aurora:v1:fx:history:", StringComparison.Ordinal) => "aurora:v1:fx:history",
             _ when key.StartsWith("aurora:v1:econ:history:", StringComparison.Ordinal) => "aurora:v1:econ:history",

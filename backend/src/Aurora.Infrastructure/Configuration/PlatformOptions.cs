@@ -123,6 +123,12 @@ public sealed class ProviderOptions : IValidatableObject
     [Range(1, 32)]
     public int MaxConcurrentRequestsPerProvider { get; set; } = 8;
 
+    /// <summary>
+    /// Test/benchmark-only transport guard that blocks all outbound HTTP calls to external providers,
+    /// guaranteeing zero upstream traffic even on on-demand cache misses. Always false by default.
+    /// </summary>
+    public bool ExternalCallsDisabled { get; set; } = false;
+
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {
         var urlsToValidate = new List<(string Name, string? Url)>

@@ -1,0 +1,46 @@
+# Horizontal scaling override for local multi-instance validation (Etapa 04).
+# Usage: docker compose -f compose.yaml -f compose.scale.yaml up -d
+# Shares the exact same PostgreSQL 17, Redis 7.4, and one-shot migrator service.
+services:
+  api-2:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8081:8080"
+    environment:
+      ASPNETCORE_ENVIRONMENT: ${AURORA_API_ENV:-Development}
+      ConnectionStrings__AuroraDb: "Host=postgres;Port=5432;Database=${AURORA_DB_NAME:-aurora_fx};Username=${AURORA_DB_USER:-aurora};Password=${AURORA_DB_PASSWORD:?Set AURORA_DB_PASSWORD};Maximum Pool Size=${AURORA_DB_MAX_POOL_SIZE:-30}"
+      ConnectionStrings__Redis: "redis:6379,abortConnect=false"
+      Ingestion__Enabled: "${AURORA_INGESTION_ENABLED:-true}"
+      Providers__ExternalCallsDisabled: "${AURORA_EXTERNAL_PROVIDERS_DISABLED:-false}"
+      RateLimiting__PermitLimit: "${AURORA_RATE_LIMIT_PERMIT:-60}"
+      RateLimiting__WindowSeconds: "${AURORA_RATE_LIMIT_WINDOW:-60}"
+      Cors__AllowedOrigins__0: "http://localhost:3000"
+      Cors__AllowedOrigins__1: "http://127.0.0.1:3000"
+      Cors__AllowedOrigins__2: "http://localhost:5173"
+      Cors__AllowedOrigins__3: "http://127.0.0.1:5173"
+      Cors__AllowedOrigins__4: "http://localhost:4173"
+      Cors__AllowedOrigins__5: "http://127.0.0.1:4173"
+      Providers__CoinGecko__Enabled: "${AURORA_COINGECKO_ENABLED:-false}"
+      Providers__CoinGecko__ApiKey: "${AURORA_COINGECKO_API_KEY:-}"
+      Providers__Eia__Enabled: "${AURORA_EIA_ENABLED:-false}"
+      Providers__Eia__ApiKey: "${AURORA_EIA_API_KEY:-}"
+      Providers__Bls__Enabled: "${AURORA_BLS_ENABLED:-false}"
+      Providers__Bls__ApiKey: "${AURORA_BLS_API_KEY:-}"
+      Providers__Bea__Enabled: "${AURORA_BEA_ENABLED:-false}"
+      Providers__Bea__ApiKey: "${AURORA_BEA_API_KEY:-}"
+    depends_on:
+      migrator:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    networks:
+      - aurora_internal
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/8080 && printf \"GET /health/live HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n\" >&3 && grep -q \"200 OK\" <&3'"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s

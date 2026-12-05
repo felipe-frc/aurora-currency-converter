@@ -208,70 +208,14 @@ public sealed class ProviderGovernanceRegistry : IProviderGovernanceRegistry
         _baselines = list;
     }
 
+    private static readonly TimeSpan PersistedEvidenceTtl = TimeSpan.FromSeconds(30);
+    private static readonly object EvidenceCacheLock = new();
+    private static DateTimeOffset _evidenceCachedAtUtc = DateTimeOffset.MinValue;
+    private static Dictionary<string, (DateTimeOffset Ingested, string MaxRef)>? _cachedPersistedEvidence;
+
     public IReadOnlyList<ProviderGovernanceInfo> GetAllProviders()
     {
-        // Query real persisted ingestion evidence from PostgreSQL to ground operational status
-        Dictionary<string, (DateTimeOffset Ingested, string MaxRef)> persistedEvidence = new(StringComparer.OrdinalIgnoreCase);
-        try
-        {
-            var econRows = _db.EconomicIndicators
-                .AsNoTracking()
-                .GroupBy(e => e.Provider)
-                .Select(g => new { Provider = g.Key, MaxIngested = g.Max(x => x.IngestedAtUtc), MaxRef = g.Max(x => x.ReferenceDate) })
-                .ToList();
-            foreach (var r in econRows)
-            {
-                persistedEvidence[MapProviderNameToSlug(r.Provider)] = (r.MaxIngested, r.MaxRef.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
-            }
-
-            var cmdtyRows = _db.CommodityObservations
-                .AsNoTracking()
-                .GroupBy(c => c.Provider)
-                .Select(g => new { Provider = g.Key, MaxIngested = g.Max(x => x.IngestedAtUtc), MaxRef = g.Max(x => x.ReferenceDate) })
-                .ToList();
-            foreach (var r in cmdtyRows)
-            {
-                persistedEvidence[MapProviderNameToSlug(r.Provider)] = (r.MaxIngested, r.MaxRef.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
-            }
-
-            var fxRows = _db.ExchangeRates
-                .AsNoTracking()
-                .GroupBy(f => f.Provider)
-                .Select(g => new { Provider = g.Key, MaxIngested = g.Max(x => x.IngestedAtUtc), MaxRef = g.Max(x => x.ReferenceTimestamp) })
-                .ToList();
-            foreach (var r in fxRows)
-            {
-                persistedEvidence[MapProviderNameToSlug(r.Provider)] = (r.MaxIngested, r.MaxRef.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
-            }
-
-            var calRows = _db.EconomicCalendarEvents
-                .AsNoTracking()
-                .GroupBy(c => c.SourceName)
-                .Select(g => new { Provider = g.Key, MaxIngested = g.Max(x => x.IngestedAtUtc), MaxRef = g.Max(x => x.ScheduledAtUtc) })
-                .ToList();
-            foreach (var r in calRows)
-            {
-                var slug = r.Provider.Contains("IBGE", StringComparison.OrdinalIgnoreCase) ? "ibge-calendar" : "international-calendar";
-                if (!persistedEvidence.TryGetValue(slug, out var cur) || r.MaxIngested > cur.Ingested)
-                {
-                    persistedEvidence[slug] = (r.MaxIngested, r.MaxRef.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
-                }
-            }
-
-            var marketRows = _db.MarketAssetSnapshots
-                .AsNoTracking()
-                .GroupBy(m => m.Provider)
-                .Select(g => new { Provider = g.Key, MaxIngested = g.Max(x => x.IngestedAtUtc), MaxRef = g.Max(x => x.QuoteTimestamp) })
-                .ToList();
-            foreach (var r in marketRows)
-            {
-                persistedEvidence[MapProviderNameToSlug(r.Provider)] = (r.MaxIngested, r.MaxRef.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
-            }
-        }
-        catch
-        {
-            // Non-fatal: fall back cleanly to runtime tracker evidence
-        }
+        var persistedEvidence = GetOrRefreshPersistedEvidence();
 
         return _baselines.Select(b =>
         {
@@ -281,6 +225,94 @@ public sealed class ProviderGovernanceRegistry : IProviderGovernanceRegistry
                 lastPersistedIngestedUtc: ev.Ingested == default ? null : ev.Ingested,
                 lastValidObservationDate: ev.MaxRef);
         }).ToArray();
+    }
+
+    private Dictionary<string, (DateTimeOffset Ingested, string MaxRef)> GetOrRefreshPersistedEvidence()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var cached = _cachedPersistedEvidence;
+        if (cached is not null && (now - _evidenceCachedAtUtc) < PersistedEvidenceTtl)
+        {
+            return cached;
+        }
+
+        lock (EvidenceCacheLock)
+        {
+            if (_cachedPersistedEvidence is not null && (DateTimeOffset.UtcNow - _evidenceCachedAtUtc) < PersistedEvidenceTtl)
+            {
+                return _cachedPersistedEvidence;
+            }
+
+            // Query real persisted ingestion evidence from PostgreSQL at most once per 30s TTL
+            // instead of running 5 full-table GROUP BY scans on every /api/v1/providers request.
+            var persistedEvidence = new Dictionary<string, (DateTimeOffset Ingested, string MaxRef)>(StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                var econRows = _db.EconomicIndicators
+                    .AsNoTracking()
+                    .GroupBy(e => e.Provider)
+                    .Select(g => new { Provider = g.Key, MaxIngested = g.Max(x => x.IngestedAtUtc), MaxRef = g.Max(x => x.ReferenceDate) })
+                    .ToList();
+                foreach (var r in econRows)
+                {
+                    persistedEvidence[MapProviderNameToSlug(r.Provider)] = (r.MaxIngested, r.MaxRef.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+                }
+
+                var cmdtyRows = _db.CommodityObservations
+                    .AsNoTracking()
+                    .GroupBy(c => c.Provider)
+                    .Select(g => new { Provider = g.Key, MaxIngested = g.Max(x => x.IngestedAtUtc), MaxRef = g.Max(x => x.ReferenceDate) })
+                    .ToList();
+                foreach (var r in cmdtyRows)
+                {
+                    persistedEvidence[MapProviderNameToSlug(r.Provider)] = (r.MaxIngested, r.MaxRef.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+                }
+
+                var fxRows = _db.ExchangeRates
+                    .AsNoTracking()
+                    .GroupBy(f => f.Provider)
+                    .Select(g => new { Provider = g.Key, MaxIngested = g.Max(x => x.IngestedAtUtc), MaxRef = g.Max(x => x.ReferenceTimestamp) })
+                    .ToList();
+                foreach (var r in fxRows)
+                {
+                    persistedEvidence[MapProviderNameToSlug(r.Provider)] = (r.MaxIngested, r.MaxRef.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+                }
+
+                var calRows = _db.EconomicCalendarEvents
+                    .AsNoTracking()
+                    .GroupBy(c => c.SourceName)
+                    .Select(g => new { Provider = g.Key, MaxIngested = g.Max(x => x.IngestedAtUtc), MaxRef = g.Max(x => x.ScheduledAtUtc) })
+                    .ToList();
+                foreach (var r in calRows)
+                {
+                    var slug = r.Provider.Contains("IBGE", StringComparison.OrdinalIgnoreCase) ? "ibge-calendar" : "international-calendar";
+                    if (!persistedEvidence.TryGetValue(slug, out var cur) || r.MaxIngested > cur.Ingested)
+                    {
+                        persistedEvidence[slug] = (r.MaxIngested, r.MaxRef.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+                    }
+                }
+
+                var marketRows = _db.MarketAssetSnapshots
+                    .AsNoTracking()
+                    .GroupBy(m => m.Provider)
+                    .Select(g => new { Provider = g.Key, MaxIngested = g.Max(x => x.IngestedAtUtc), MaxRef = g.Max(x => x.QuoteTimestamp) })
+                    .ToList();
+                foreach (var r in marketRows)
+                {
+                    persistedEvidence[MapProviderNameToSlug(r.Provider)] = (r.MaxIngested, r.MaxRef.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+                }
+
+                _cachedPersistedEvidence = persistedEvidence;
+                _evidenceCachedAtUtc = DateTimeOffset.UtcNow;
+            }
+            catch
+            {
+                // Non-fatal: fall back cleanly to last cached evidence or runtime tracker evidence
+                return _cachedPersistedEvidence ?? persistedEvidence;
+            }
+
+            return persistedEvidence;
+        }
     }
 
     private static string MapProviderNameToSlug(string providerName)

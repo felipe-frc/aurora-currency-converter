@@ -7,7 +7,7 @@ public sealed class AuroraMetrics : IFinancialTelemetry, IDisposable
 {
     public const string MeterName = "Aurora.FinancialPlatform";
 
-    private readonly Meter _meter = new(MeterName, "3.0.0-alpha.1");
+    private readonly Meter _meter = new(MeterName, "3.0.0-beta.1");
     private readonly Counter<long> _cacheHits;
     private readonly Counter<long> _cacheMisses;
     private readonly Counter<long> _cacheErrors;
@@ -15,6 +15,8 @@ public sealed class AuroraMetrics : IFinancialTelemetry, IDisposable
     private readonly Histogram<double> _providerDurationMs;
     private readonly Counter<long> _ingestionRuns;
     private readonly Histogram<double> _ingestionDurationMs;
+    private readonly Counter<long> _rateLimitRejections;
+    private readonly Counter<long> _fallbacksUsed;
     private readonly ProviderHealthTracker? _healthTracker;
 
     public AuroraMetrics(ProviderHealthTracker? healthTracker = null)
@@ -27,6 +29,8 @@ public sealed class AuroraMetrics : IFinancialTelemetry, IDisposable
         _providerDurationMs = _meter.CreateHistogram<double>("aurora.provider.duration", "ms");
         _ingestionRuns = _meter.CreateCounter<long>("aurora.ingestion.runs");
         _ingestionDurationMs = _meter.CreateHistogram<double>("aurora.ingestion.duration", "ms");
+        _rateLimitRejections = _meter.CreateCounter<long>("aurora.ratelimit.rejected");
+        _fallbacksUsed = _meter.CreateCounter<long>("aurora.fallback.used");
     }
 
     public void RecordCacheHit(string keyNamespace) =>
@@ -62,6 +66,15 @@ public sealed class AuroraMetrics : IFinancialTelemetry, IDisposable
             new KeyValuePair<string, object?>("job", jobKey),
             new KeyValuePair<string, object?>("status", status));
     }
+
+    public void RecordRateLimitRejection(string scope) =>
+        _rateLimitRejections.Add(1, new KeyValuePair<string, object?>("scope", scope));
+
+    public void RecordFallbackUsed(string domain, string reason) =>
+        _fallbacksUsed.Add(
+            1,
+            new KeyValuePair<string, object?>("domain", domain),
+            new KeyValuePair<string, object?>("reason", reason));
 
     public void Dispose() => _meter.Dispose();
 }

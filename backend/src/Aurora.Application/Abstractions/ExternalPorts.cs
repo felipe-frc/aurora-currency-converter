@@ -155,4 +155,6 @@ public interface IFinancialTelemetry
     void RecordCacheError(string keyNamespace);
     void RecordProviderCall(string provider, string status, double durationMs);
     void RecordIngestionRun(string jobKey, string status, int recordsUpserted, double durationMs);
+    void RecordRateLimitRejection(string scope) { }
+    void RecordFallbackUsed(string domain, string reason) { }
 }

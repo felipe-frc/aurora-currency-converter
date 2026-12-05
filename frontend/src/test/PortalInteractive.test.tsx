@@ -697,4 +697,43 @@ describe("Portal interactive backend-connected flows", () => {
     await user.click(screen.getByRole("button", { name: "365D" }));
     rFx.unmount();
   }, 25_000);
+
+  it("refetches stale queries automatically when browser connectivity recovers", async () => {
+    const qc = new QueryClient({
+      defaultOptions: {
+        queries: {
+          staleTime: 0,
+          retry: false,
+          refetchOnWindowFocus: false,
+          refetchOnReconnect: true,
+        },
+      },
+    });
+
+    const spy = vi.spyOn(platformApiModule.platformApi, "getEconomicIndicators");
+    const r = render(
+      <QueryClientProvider client={qc}>
+        <ThemeProvider defaultTheme="dark">
+          <LanguageProvider defaultLanguage="pt-BR">
+            <Router hook={memoryLocation({ path: "/economics" }).hook}>
+              <EconomicsPage />
+            </Router>
+          </LanguageProvider>
+        </ThemeProvider>
+      </QueryClientProvider>
+    );
+
+    expect((await screen.findAllByText("Taxa Selic Meta")).length).toBeGreaterThan(0);
+    const initialCalls = spy.mock.calls.length;
+
+    // Simulate connectivity loss followed by browser online event
+    window.dispatchEvent(new Event("offline"));
+    window.dispatchEvent(new Event("online"));
+
+    await waitFor(() => {
+      expect(spy.mock.calls.length).toBeGreaterThan(initialCalls);
+    });
+    r.unmount();
+    qc.clear();
+  });
 });

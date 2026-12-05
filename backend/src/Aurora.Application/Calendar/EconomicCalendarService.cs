@@ -96,25 +96,33 @@ public sealed class EconomicCalendarService
             },
             cancellationToken);
 
-        var (items, totalCount) = await _store.GetCalendarEventsPageAsync(
-            fromDate,
-            toDate,
-            normalizedCountry,
-            normalizedCategory,
-            page,
-            pageSize,
-            cancellationToken,
-            normalizedSource,
-            normalizedScope);
+        var pageCacheKey = $"calendar:page:v1:{fromDate:yyyyMMdd}:{toDate:yyyyMMdd}:{normalizedCountry ?? "*"}:{normalizedCategory ?? "*"}:{normalizedSource ?? "*"}:{normalizedScope ?? "*"}:{page}:{pageSize}";
+        return await _cache.GetOrCreateAsync(
+            pageCacheKey,
+            TimeSpan.FromMinutes(15),
+            async ct =>
+            {
+                var (items, totalCount) = await _store.GetCalendarEventsPageAsync(
+                    fromDate,
+                    toDate,
+                    normalizedCountry,
+                    normalizedCategory,
+                    page,
+                    pageSize,
+                    ct,
+                    normalizedSource,
+                    normalizedScope);
 
-        return new EconomicCalendarPage(
-            fromDate,
-            toDate,
-            normalizedCountry,
-            normalizedCategory,
-            page,
-            pageSize,
-            totalCount,
-            items);
+                return new EconomicCalendarPage(
+                    fromDate,
+                    toDate,
+                    normalizedCountry,
+                    normalizedCategory,
+                    page,
+                    pageSize,
+                    totalCount,
+                    items);
+            },
+            cancellationToken);
     }
 }
