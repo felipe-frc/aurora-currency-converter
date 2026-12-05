@@ -7,7 +7,7 @@ public sealed class AuroraMetrics : IFinancialTelemetry, IDisposable
 {
     public const string MeterName = "Aurora.FinancialPlatform";
 
-    private readonly Meter _meter = new(MeterName, "3.0.0-beta.1");
+    private readonly Meter _meter = new(MeterName, "3.0.0-beta.2");
     private readonly Counter<long> _cacheHits;
     private readonly Counter<long> _cacheMisses;
     private readonly Counter<long> _cacheErrors;

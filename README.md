@@ -1,7 +1,7 @@
 [![CI (Front-end)](https://github.com/felipe-frc/aurora-currency-converter/actions/workflows/frontend-ci.yml/badge.svg)](https://github.com/felipe-frc/aurora-currency-converter/actions/workflows/frontend-ci.yml)
 [![CI (Back-end & Containers)](https://github.com/felipe-frc/aurora-currency-converter/actions/workflows/backend-ci.yml/badge.svg)](https://github.com/felipe-frc/aurora-currency-converter/actions/workflows/backend-ci.yml)
 [![Security](https://github.com/felipe-frc/aurora-currency-converter/actions/workflows/security.yml/badge.svg)](https://github.com/felipe-frc/aurora-currency-converter/actions/workflows/security.yml)
-![Version](https://img.shields.io/badge/version-3.0.0--beta.1-orange)
+![Version](https://img.shields.io/badge/version-3.0.0--beta.2-orange)
 ![License](https://img.shields.io/badge/license-MIT-green)
 ![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white)
@@ -15,7 +15,7 @@
 
 # 💱 Aurora FX 3.0 (Aurora Currency Converter)
 
-Plataforma full stack de inteligência financeira em evolução incremental a partir do **Aurora Currency Converter**. A versão **`v3.0.0-beta.1`** consolida a fundação de engenharia, a segurança, a arquitetura modular e o portal financeiro homologado combinando **React 19 + TypeScript + Vite 8** no front-end com um **Monólito Modular em ASP.NET Core 10 LTS**, **PostgreSQL**, **Redis** e **Docker Compose** no back-end.
+Plataforma full stack de inteligência financeira em evolução incremental a partir do **Aurora Currency Converter**. A versão **`v3.0.0-beta.2`** consolida o portal financeiro homologado, a arquitetura modular, o desempenho, a escalabilidade horizontal local e a resiliência operacional combinando **React 19 + TypeScript + Vite 8** no front-end com um **Monólito Modular em ASP.NET Core 10 LTS**, **PostgreSQL**, **Redis** e **Docker Compose** no back-end.
 
 > **Status atual de publicação:** o front-end está publicado na **Vercel** operando em modo transicional compatível; o back-end `.NET 10` + PostgreSQL + Redis está implementado, validado em CI (Testcontainers + Docker Compose) e pronto para execução local, **ainda sem deploy em nuvem em produção** (previsto nas próximas etapas).
 
@@ -698,12 +698,27 @@ npx playwright test e2e/live-portal.spec.ts
 | **Etapa 01** | Fundação de repositório, Node 24 LTS, type-check efetivo, CI endurecido, Gitleaks, CodeQL, Dependabot e governança (PR #1) | **Concluída** |
 | **Etapa 02** | Monorepo full stack, Monólito Modular `.NET 10`, engine decimal, PostgreSQL, Redis, Frankfurter v2 + BCB PTAX/SGS, `/api/v1`, Docker Compose, Testcontainers e documentação C4/ADRs (PR #8) | **Concluída (`v3.0.0-alpha.1`)** |
 | **Etapa 03** | Portal financeiro público completo (32 indicadores macro, 18 commodities, calendário internacional de 6 fontes, 6 calculadoras decimais, CVM DFP/ITR, SEC EDGAR, cripto via Coin Metrics Community API CC BY-NC 4.0 + TradingView, governança operacional e homologação E2E real — PR #24) | **Concluída e integrada (PR #24 — marco `v3.0.0-beta.1`)** |
-| **Etapa 04** | Observabilidade avançada, testes de carga (`k6`), otimização de performance e hardening operacional | **Próxima etapa** |
-| **Etapa 05** | Refinamento visual, deploy de produção do back-end em nuvem, fechamento de documentação final e lançamento estável `v3.0.0` | **Planejada** |
+| **Etapa 04** | Observabilidade avançada, testes de carga (`k6`), otimização de performance e hardening operacional | **Concluída e integrada (PR #26 — marco `v3.0.0-beta.2`)** |
+| **Etapa 05** | Refinamento visual, deploy de produção do back-end em nuvem, fechamento de documentação final e lançamento estável `v3.0.0` | **Próxima etapa** |
 
 ---
 
 ## 🧾 Releases
+
+### v3.0.0-beta.2 — Performance, Scalability & Resilience *(Pre-release)*
+
+Marco da Etapa 04, integrada pela PR #26 após homologação automatizada e manual.
+
+- Otimizações de acesso a dados e cache Redis, single-flight local autolimpante, compressão HTTP seletiva e pools de conexões limitados;
+- Code splitting por rota: `index.js` de 712,82 para 76,81 kB; CLS inicial de 0,6992 para 0,0408 em laboratório;
+- Rate limiting distribuído com autoridade Redis e fallback local, coordenação de ingestão via PostgreSQL e observabilidade OpenTelemetry;
+- Suíte k6 reutilizável, isolamento de tráfego externo e reprovação de HTTP 429 inesperado;
+- Benchmark final isolado em host único: 1.291,96 req/s válidas com uma instância e 1.229,33 com duas, p95 de 13,04/15,91 ms, 25 VUs sustentados e pico de 75; zero 429 inesperados e 5xx;
+- Homologação reportada: 104 testes backend, 90 frontend, 10 E2E, oito verificações manuais complementares e sete quality gates obrigatórios aprovados na PR.
+
+Limitações: capacidade de produção não demonstrada; o benchmark utiliza limite elevado exclusivamente no ambiente de teste, não o limite padrão 60/60s. A comparação de throughput com a Beta 1 não é estritamente equivalente. Duas réplicas no mesmo host não aumentaram o throughput. Fallback local por réplica e configuração de reverse proxy confiável devem ser tratados na produção. Consulte a [metodologia e evidências](./docs/architecture/performance-baseline.md).
+
+Próxima etapa: refinamento visual e preparação para produção.
 
 ### v3.0.0-beta.1 — Financial Intelligence Portal *(Pre-release)*
 

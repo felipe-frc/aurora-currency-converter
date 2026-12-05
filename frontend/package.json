@@ -1,6 +1,6 @@
 {
   "name": "aurora-currency-converter",
-  "version": "3.0.0-beta.1",
+  "version": "3.0.0-beta.2",
   "description": "Um conversor de moedas sofisticado com design glassmorphism, construído com React 19 e Tailwind CSS 4",
   "author": "Marcos Felipe França",
   "license": "MIT",
