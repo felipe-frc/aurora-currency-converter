@@ -40,7 +40,9 @@ const latencyProviders = new Trend("aurora_latency_providers", true);
 const latencySearch = new Trend("aurora_latency_search", true);
 
 const expected429Count = new Counter("aurora_http_429_expected");
+const unexpected429Count = new Counter("aurora_http_429_unexpected");
 const server5xxCount = new Counter("aurora_http_5xx");
+const successfulReqs = new Counter("aurora_successful_reqs");
 const unexpectedErrorRate = new Rate("aurora_unexpected_error_rate");
 
 const JSON_HEADERS = {
@@ -124,10 +126,12 @@ export const options = {
     ? {
         aurora_http_5xx: ["count==0"],
         aurora_http_429_expected: ["count>0"],
+        aurora_http_429_unexpected: ["count==0"],
       }
     : {
         aurora_unexpected_error_rate: ["rate<0.01"],
         aurora_http_5xx: ["count==0"],
+        aurora_http_429_unexpected: ["count==0"],
         aurora_latency_calculators: ["p(95)<200"],
         aurora_latency_fx: ["p(95)<300"],
         aurora_latency_catalog: ["p(95)<300"],
@@ -138,9 +142,14 @@ export const options = {
 
 function recordResponse(res, trendMetric, semanticCheckFn, tag) {
   if (res.status === 429) {
-    expected429Count.add(1);
-    if (!EXPECT_RATE_LIMIT) {
-      unexpectedErrorRate.add(false);
+    if (EXPECT_RATE_LIMIT) {
+      expected429Count.add(1);
+    } else {
+      unexpected429Count.add(1);
+      unexpectedErrorRate.add(true);
+      check(res, {
+        [`${tag}: HTTP 200 & valid financial payload`]: () => false,
+      });
     }
     return false;
   }
@@ -148,6 +157,9 @@ function recordResponse(res, trendMetric, semanticCheckFn, tag) {
   if (res.status >= 500 || res.status === 0) {
     server5xxCount.add(1);
     unexpectedErrorRate.add(true);
+    check(res, {
+      [`${tag}: HTTP 200 & valid financial payload`]: () => false,
+    });
     return false;
   }
 
@@ -166,6 +178,9 @@ function recordResponse(res, trendMetric, semanticCheckFn, tag) {
     [`${tag}: HTTP 200 & valid financial payload`]: () => okSemantic,
   });
 
+  if (okSemantic) {
+    successfulReqs.add(1);
+  }
   if (trendMetric && okStatus) {
     trendMetric.add(res.timings.duration);
   }

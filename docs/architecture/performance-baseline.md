@@ -67,25 +67,28 @@ Remove-Item Env:AURORA_RATE_LIMIT_PERMIT, Env:AURORA_INGESTION_ENABLED, Env:AURO
 
 ## 3. Resultado Comparativo Consolidado (`SCENARIO=full`, 1 instância)
 
-| Métrica | Beta 1 Original | Prompt 01 (Local RL) | Prompt 02 Final (Redis RL + Isolamento) | Variação vs. Beta 1 | Estado |
+> **Nota de comparabilidade:** nos ensaios iniciais da Etapa 04 (`AURORA_RATE_LIMIT_PERMIT=100000`), respostas `HTTP 429` ocorridas na segunda janela de 60 s não reprovavam o cenário geral. Após a correção em `aurora-load.js` (`aurora_http_429_unexpected == 0` e contagem explícita de `aurora_successful_reqs`), as execuções finais abaixo foram homologadas sob `AURORA_RATE_LIMIT_PERMIT=500000` com `0` HTTP `429` inesperados, `0` HTTP `5xx` e `100,00%` de checks financeiros. A reprovação automática sob throttling inesperado foi comprovada em teste controlado (`SCENARIO=smoke` contra `60/60s`: `exit code 99`, `aurora_unexpected_error_rate = 96,46%`, `checks = 3,53%`).
+
+| Métrica | Beta 1 Original | Prompt 01 | Resultado Final Corrigido (Redis RL único + Isolamento) | Variação vs. Beta 1 | Estado |
 | :--- | ---: | ---: | ---: | ---: | :---: |
-| **Throughput (`http_reqs/s`)** | `1.139,43 req/s` (`139.212` reqs) | `1.301,13 req/s` (`153.228` reqs) | `1.280,58 req/s` (`149.948` reqs) | **`+12,4%`** | APROVADO |
-| **Latência Global `p50`** | `4,71 ms` | `2,91 ms` | `3,59 ms` | **`-23,8%`** | APROVADO |
-| **Latência Global `p95`** | `17,65 ms` | `12,54 ms` | `12,36 ms` | **`-30,0%`** | APROVADO |
-| **Latência Global `p99`** | `27,28 ms` | `19,46 ms` | `18,33 ms` | **`-32,8%`** | APROVADO |
-| **Latência Máxima (`max`)** | `2.510 ms` | `1.330 ms` | `986,57 ms` | **`-60,7%`** | APROVADO |
-| **Câmbio / Conversão (`p95`)** | `13,62 ms` | `9,67 ms` | `10,25 ms` | **`-24,7%`** | APROVADO |
-| **Catálogos (`p95`)** | `14,07 ms` | `8,35 ms` | `10,21 ms` | **`-27,4%`** | APROVADO |
-| **Séries Históricas (`p95`)** | `17,26 ms` | `14,04 ms` | `15,40 ms` | **`-10,8%`** | APROVADO |
-| **Calculadoras Decimais (`p95`)** | `13,77 ms` | `12,34 ms` | `12,85 ms` | **`-6,7%`** | APROVADO |
-| **Governança `/providers` (`p95`)** | `21,22 ms` | `4,47 ms` | `5,12 ms` | **`-75,9%`** | APROVADO |
-| **Busca Global `/assets/search` (`p95`)** | `30,70 ms` | `21,46 ms` | `15,09 ms` | **`-50,8%`** | APROVADO |
-| **Erros Inesperados / HTTP `5xx`** | `0,00%` / `0` | `0,00%` / `0` | `0,00%` / `0` | `0` | APROVADO |
-| **Checks Semânticos Financeiros** | `100%` (`134.742`) | `100%` (`142.512`) | `100%` (`149.936/149.936`) | Mantido (`100%`) | APROVADO |
+| **Throughput Total (`http_reqs/s`)** | `1.139,43 req/s` (`139.212` reqs) | `1.301,13 req/s` (`153.228` reqs) | `1.292,06 req/s` (`150.764` reqs) | **`+13,4%`** | APROVADO |
+| **Throughput Bem-Sucedido (`aurora_successful_reqs/s`)** | n/d (métrica adicionada na PR #26) | n/d | `1.291,96 req/s` (`150.752` reqs) | — | APROVADO |
+| **Latência Global `p50`** | `4,71 ms` | `2,91 ms` | `3,17 ms` | **`-32,7%`** | APROVADO |
+| **Latência Global `p95`** | `17,65 ms` | `12,54 ms` | `13,04 ms` | **`-26,1%`** | APROVADO |
+| **Latência Global `p99`** | `27,28 ms` | `19,46 ms` | `20,23 ms` | **`-25,8%`** | APROVADO |
+| **Latência Máxima (`max`)** | `2.510 ms` | `1.330 ms` | `809,50 ms` | **`-67,7%`** | APROVADO |
+| **Câmbio / Conversão (`p95`)** | `13,62 ms` | `9,67 ms` | `10,82 ms` | **`-20,6%`** | APROVADO |
+| **Catálogos (`p95`)** | `14,07 ms` | `8,35 ms` | `9,41 ms` | **`-33,1%`** | APROVADO |
+| **Séries Históricas (`p95`)** | `17,26 ms` | `14,04 ms` | `13,70 ms` | **`-20,6%`** | APROVADO |
+| **Calculadoras Decimais (`p95`)** | `13,77 ms` | `12,34 ms` | `12,47 ms` | **`-9,4%`** | APROVADO |
+| **Governança `/providers` (`p95`)** | `21,22 ms` | `4,47 ms` | `6,57 ms` | **`-69,0%`** | APROVADO |
+| **Busca Global `/assets/search` (`p95`)** | `30,70 ms` | `21,46 ms` | `23,11 ms` | **`-24,7%`** | APROVADO |
+| **HTTP `429` Inesperados / HTTP `5xx`** | `4.458` (cap 100k) / `0` | n/a / `0` | **`0` / `0`** (`0,00%` erros) | `0` | APROVADO |
+| **Checks Semânticos Financeiros** | `100%` (`134.742`) | `100%` (`142.512`) | `100%` (`150.752/150.752`) | Mantido (`100%`) | APROVADO |
 | **PostgreSQL Seq Scans sob carga** | `+83.922` | `+23` | `+23` (cacheado) | **`-99,97%`** | APROVADO |
 | **Memória API (`média / pico`)** | `229,8 MiB` (pós) | `157,0 MiB` (pós) | `121,8 MiB` / `145,3 MiB` | **`-36,8%`** (pico) | APROVADO |
 | **CPU API (`média / pico`, 12 vCPU)** | n/a | n/a | `219,8%` / `445,7%` | Estável | APROVADO |
-| **Bundle JS inicial (`index.js`)** | `712,82 kB` (`215,71 kB` gz) | `76,74 kB` (`23,78 kB` gz) | `76,83 kB` (`23,82 kB` gz) | **`-89,2%`** | APROVADO |
+| **Bundle JS inicial (`index.js`)** | `712,82 kB` (`215,71 kB` gz) | `76,74 kB` (`23,78 kB` gz) | `76,81 kB` (`23,81 kB` gz) | **`-89,2%`** | APROVADO |
 | **Front-end `/` `CLS` (lab)** | `0,6992` | `0,1300` | **`0,0408`** | **`-94,2%`** | APROVADO (`<= 0,10`) |
 | **Demais 5 rotas `CLS` (lab)** | `0,3695–0,6510` | `0,0033–0,0674` | **`0,0023–0,0710`** | **`-80,8%` a `-99,6%`** | APROVADO (`<= 0,10`) |
 
@@ -98,10 +101,11 @@ Executado sob configuração idêntica (`SCENARIO=full`, `2→25→50→75→10 
 | Métrica | 1 Instância (`api-1`) | 2 Instâncias (`api-1` + `api-2`) | Variação / Observação |
 | :--- | ---: | ---: | :--- |
 | **VUs (sustentado / pico)** | `25` / `75` | `25` / `75` | Perfil idêntico |
-| **Throughput total (`http_reqs/s`)** | `1.280,58 req/s` (`149.948` reqs) | `1.236,68 req/s` (`145.448` reqs) | `0,97x` (carga closed-loop VU-paced em host único compartilhado) |
-| **Throughput por instância** | `1.280,58 req/s` | `~618,34 req/s` cada | Balanceamento 50/50 round-robin |
-| **Latência `p50` / `p95` / `p99`** | `3,59` / `12,36` / `18,33 ms` | `4,06` / `14,22` / `21,76 ms` | `+1,86 ms` em `p95` (contenção de CPU/rede no mesmo host) |
-| **Erros inesperados / `5xx`** | `0,00%` / `0` | `0,00%` / `0` | `100%` checks financeiros (`145.424/145.424`) |
+| **Throughput total (`http_reqs/s`)** | `1.292,06 req/s` (`150.764` reqs) | `1.229,54 req/s` (`143.720` reqs) | `0,95x` (carga closed-loop VU-paced em host único compartilhado) |
+| **Throughput bem-sucedido (`aurora_successful_reqs/s`)** | `1.291,96 req/s` (`150.752` reqs) | `1.229,33 req/s` (`143.696` reqs) | `100,00%` checks financeiros válidos |
+| **Throughput por instância** | `1.292,06 req/s` | `~614,77 req/s` cada | Balanceamento 50/50 round-robin |
+| **Latência `p50` / `p95` / `p99`** | `3,17` / `13,04` / `20,23 ms` | `3,78` / `15,91` / `26,29 ms` | `+2,87 ms` em `p95` (contenção de CPU/rede no mesmo host) |
+| **HTTP `429` inesperados / HTTP `5xx`** | `0` / `0` | `0` / `0` | `0,00%` erros inesperados |
 | **CPU por instância (`média / pico`)** | `219,8%` / `445,70%` | `api-1`: `126,8%` / `260,09%`<br>`api-2`: `127,8%` / `235,71%` | **Redução de `-41,6%` a `-47,1%` no pico de CPU por réplica** |
 | **Memória por instância (`média / pico`)** | `121,8` / `145,3 MiB` | `api-1`: `122,3` / `129,1 MiB`<br>`api-2`: `126,6` / `162,6 MiB` | Sem OOM ou crescimento descontrolado |
 | **Conexões PostgreSQL (pico)** | `18` | `34` | Abaixo do teto combinado (`60`) e de `max_connections` (`100`) |
@@ -112,7 +116,7 @@ Executado sob configuração idêntica (`SCENARIO=full`, `2→25→50→75→10 
 
 - **Ingestão agendada:** exclusão mútua distribuída via `pg_try_advisory_xact_lock(hashtext(jobKey))` em `EfFinancialDataStore.TryExecuteWithIngestionLeaseAsync`, complementada por janela de cooldown de `2 min` sobre `ingestion_runs` (`Status='Succeeded'`) para impedir reexecução consecutiva entre réplicas com timers defasados; upserts idempotentes protegidos por índices únicos (garantia de exclusão concorrente + processamento idempotente, não *exactly-once* estrito).
 - **Migrations:** executadas uma única vez pelo serviço dedicado `migrator` (`--migrate-only`, `restart: "no"`) antes da subida das réplicas da API (`condition: service_completed_successfully`).
-- **Rate limiting distribuído:** middleware atômico em Redis (`INCR` + `EXPIRE` via Lua) particionado exclusivamente por `Connection.RemoteIpAddress` (ignora `X-Forwarded-For` não confiável), validado com `60` HTTP `200` + `20` HTTP `429` em 80 requisições divididas entre `api-1` e `api-2`. Em indisponibilidade do Redis, degrada automaticamente para o `UseRateLimiter()` local em memória (`60/60s` por instância).
+- **Rate limiting distribuído (autoridade única):** middleware atômico em Redis (`INCR` + `EXPIRE` via Lua) particionado exclusivamente por `Connection.RemoteIpAddress` (ignora `X-Forwarded-For` não confiável), validado com `60` HTTP `200` + `20` HTTP `429` esperados (`0` inesperados) em 80 requisições divididas entre `api-1` e `api-2`. Quando Redis avalia e admite a requisição, a política local `PublicApi` aplica `GetNoLimiter` (evitando dupla contagem e `429` indevidos em transições de janela). Exclusivamente em falha/indisponibilidade do Redis, o `UseRateLimiter()` local assume como fallback (`60/60s` por instância) — **limitação conhecida:** durante uma indisponibilidade do Redis em topologia com `N` réplicas, cada réplica impõe `60 req/60s` de forma independente (teto efetivo temporário de até `N × 60 req/60s` até a reconexão do Redis).
 - **Governança de provedores:** snapshot de evidências persistidas no PostgreSQL cacheado por `30 s` por instância (consistência eventual ≤ `30 s` entre réplicas).
 
 ---
