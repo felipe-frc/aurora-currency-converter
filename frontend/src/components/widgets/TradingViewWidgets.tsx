@@ -1,40 +1,106 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
+import { Info } from "lucide-react";
 import { useLanguage } from "@/contexts/useLanguage";
 import { useTheme } from "@/contexts/useTheme";
 
 function useTradingViewScript(
   containerRef: React.RefObject<HTMLDivElement | null>,
   scriptSrc: string,
-  config: Record<string, unknown>
+  config: Record<string, unknown>,
+  isolatedTitle?: string,
+  enabled = true,
+  immediate = false,
+  onState?: (state: "loading" | "ready" | "unavailable") => void
 ) {
   const serialized = JSON.stringify(config);
 
   useEffect(() => {
     const el = containerRef.current;
-    if (!el || typeof window === "undefined" || typeof window.matchMedia !== "function") {
+    if (!enabled || !el || typeof window === "undefined" || typeof window.matchMedia !== "function") {
       return;
     }
 
     let cancelled = false;
     let idleHandle: number | null = null;
     let observer: IntersectionObserver | null = null;
+    let scriptPending = false;
+    let pendingHost: HTMLDivElement | null = null;
+    let embedDocument: HTMLIFrameElement | null = null;
+    let embedResize: ResizeObserver | null = null;
+    let embedResizeFrame = 0;
+    let frameObserver: MutationObserver | null = null;
+    let observedFrame: HTMLIFrameElement | null = null;
+    const frameReady = () => { if (!cancelled) onState?.("ready"); };
+    const frameError = () => { if (!cancelled) onState?.("unavailable"); };
 
     const mountScript = () => {
       if (cancelled) return;
+      el.dataset.widgetState = "loading";
+      onState?.("loading");
+      el.dataset.widgetStart = String(performance.now());
       el.innerHTML = "";
-      const widgetDiv = document.createElement("div");
+      let host = el, owner = el.ownerDocument;
+      if (isolatedTitle) {
+        // The official loader retains window listeners after unmount. Give it
+        // an owned document so removing the frame releases its entire realm.
+        const frame = owner.createElement("iframe");
+        frame.title = isolatedTitle;
+        frame.style.cssText = "display:block;width:100%;height:0;border:0";
+        el.appendChild(frame); embedDocument = frame;
+        owner = frame.contentDocument!;
+        owner.body.style.margin = "0";
+        host = owner.createElement("div"); host.className = el.className;
+        owner.body.appendChild(host);
+        embedResize = typeof ResizeObserver === "function" ? new ResizeObserver(() => {
+          // Batch a size change outside ResizeObserver delivery (WebKit). This
+          // schedules only on resize; it is not an animation/render loop.
+          cancelAnimationFrame(embedResizeFrame);
+          embedResizeFrame = requestAnimationFrame(() => {
+            embedResizeFrame = 0;
+            if (cancelled) return;
+            const height = `${Math.ceil(host.getBoundingClientRect().height)}px`;
+            if (frame.style.height !== height) frame.style.height = height;
+          });
+        }) : null;
+        embedResize?.observe(host);
+      }
+      const widgetDiv = owner.createElement("div");
       widgetDiv.className = "tradingview-widget-container__widget";
-      el.appendChild(widgetDiv);
+      host.appendChild(widgetDiv);
 
-      const script = document.createElement("script");
+      if (onState) {
+        // Observe before loading the SDK: a cached frame may load before script.onload.
+        frameObserver = new MutationObserver(() => {
+          const frame = host.querySelector("iframe");
+          if (!frame || frame === observedFrame) return;
+          observedFrame?.removeEventListener("load", frameReady);
+          observedFrame?.removeEventListener("error", frameError);
+          observedFrame = frame;
+          frame.addEventListener("load", frameReady, { once: true });
+          frame.addEventListener("error", frameError, { once: true });
+        });
+        frameObserver.observe(host, { childList: true, subtree: true });
+      }
+      const script = owner.createElement("script");
       script.src = scriptSrc;
       script.type = "text/javascript";
       script.async = true;
       script.innerHTML = serialized;
-      el.appendChild(script);
+      scriptPending = true;
+      const finish = (event: Event) => {
+        if (event.type === "error") frameError();
+        scriptPending = false;
+        const native = host.querySelector("iframe");
+        native?.addEventListener("load", () => { if (!cancelled) { el.dataset.widgetState = "ready"; el.dataset.widgetLoaded = String(performance.now()); } }, { once: true });
+        pendingHost?.replaceChildren(); pendingHost = null;
+      };
+      script.addEventListener("load", finish, { once: true });
+      script.addEventListener("error", finish, { once: true });
+      host.appendChild(script);
     };
 
     const scheduleMount = () => {
+      if (immediate) { mountScript(); return; }
       if (typeof window.requestIdleCallback === "function") {
         idleHandle = window.requestIdleCallback(mountScript, { timeout: 600 });
       } else {
@@ -42,7 +108,8 @@ function useTradingViewScript(
       }
     };
 
-    if (typeof IntersectionObserver === "function") {
+    if (immediate) scheduleMount();
+    else if (typeof IntersectionObserver === "function") {
       observer = new IntersectionObserver(
         (entries) => {
           if (entries.some((entry) => entry.isIntersecting)) {
@@ -61,6 +128,12 @@ function useTradingViewScript(
     return () => {
       cancelled = true;
       observer?.disconnect();
+      frameObserver?.disconnect();
+      observedFrame?.removeEventListener("load", frameReady);
+      observedFrame?.removeEventListener("error", frameError);
+      embedResize?.disconnect();
+      cancelAnimationFrame(embedResizeFrame);
+
       if (idleHandle !== null) {
         if (typeof window.cancelIdleCallback === "function") {
           window.cancelIdleCallback(idleHandle);
@@ -68,17 +141,37 @@ function useTradingViewScript(
           window.clearTimeout(idleHandle);
         }
       }
-      el.innerHTML = "";
+      if (embedDocument) {
+        // A discarded document also cancels a late script safely; the default
+        // detached-host safeguard below remains for the other official widgets.
+        embedDocument.remove();
+      } else if (scriptPending) {
+        // Removing a downloading script does not cancel its execution. Keep its
+        // wrapper intact but detached until load/error: the official embed replaces
+        // its own parent. A detached host cannot create an active financial iframe.
+        pendingHost = document.createElement("div");
+        pendingHost.className = el.className;
+        pendingHost.append(...Array.from(el.childNodes));
+      } else el.replaceChildren();
     };
-  }, [containerRef, scriptSrc, serialized]);
+  }, [containerRef, scriptSrc, serialized, isolatedTitle, enabled, immediate, onState]);
 }
 
-export function TradingViewTickerTape() {
+export function TradingViewTickerTape({ fitContent = false, ready = true }: { fitContent?: boolean; ready?: boolean } = {}) {
   const ref = useRef<HTMLDivElement | null>(null);
   const { theme } = useTheme();
   const { language } = useLanguage();
   const isPt = language === "pt-BR";
 
+  useEffect(() => {
+    if (!fitContent) return;
+    const hints = [
+      ["preconnect", "https://s3.tradingview.com"],
+      ["preconnect", "https://www.tradingview-widget.com"],
+      ["preload", "https://s3.tradingview.com/external-embedding/embed-widget-ticker-tape.js"],
+    ].map(([rel, href]) => { const link = document.createElement("link"); link.rel = rel; link.href = href; if (rel === "preload") link.as = "script"; document.head.append(link); return link; });
+    return () => hints.forEach(link => link.remove());
+  }, [fitContent]);
   useTradingViewScript(
     ref,
     "https://s3.tradingview.com/external-embedding/embed-widget-ticker-tape.js",
@@ -92,20 +185,24 @@ export function TradingViewTickerTape() {
         { proName: "BITSTAMP:BTCUSD", title: "BTC/USD (Bitstamp)" },
       ],
       showSymbolLogo: true,
-      isTransparent: true,
+      isTransparent: false,
       displayMode: "adaptive",
       colorTheme: theme === "dark" ? "dark" : "light",
       locale: isPt ? "br" : "en",
-    }
+    },
+    fitContent ? isPt ? "Cotações oficiais TradingView" : "Official TradingView quotes" : undefined,
+    ready, fitContent
   );
 
   return (
-    <div className="overflow-hidden rounded-2xl border border-border/60 bg-card/60 p-2 backdrop-blur-md">
-      <div ref={ref} className="tradingview-widget-container h-[78px] overflow-hidden" />
-      <p className="mt-1 px-2 text-right text-[10px] text-muted-foreground">
+    <div className="market-ticker">
+      <div className="market-ticker-frame">{fitContent && <span className="observatory-ticker-loading" role="status">{isPt ? "Carregando cotações oficiais…" : "Loading official quotes…"}</span>}<div ref={ref} className={`tradingview-widget-container${fitContent ? "" : " h-[78px] overflow-hidden"}`} /></div>
+      <p className="market-ticker-disclaimer">
+        <Info size={14} aria-hidden="true" /><span>
         {isPt
           ? "Widget oficial TradingView (somente exibição, cotações atrasadas/indicativas; SPXUSD/NSXUSD/DJI são referências CFD FOREXCOM)"
           : "Official TradingView widget (display-only, delayed/indicative; SPXUSD/NSXUSD/DJI are FOREXCOM CFD references)"}
+        </span>
       </p>
     </div>
   );
@@ -114,15 +211,32 @@ export function TradingViewTickerTape() {
 export function TradingViewAdvancedChart({
   symbol,
   height = 420,
+  solid = false,
+  isolated = false,
+  embedded = false,
+  unavailable = false,
+  marketName,
+  marketKind,
+  marketProvider,
 }: {
   symbol: string;
   height?: number;
+  solid?: boolean;
+  isolated?: boolean;
+  embedded?: boolean;
+  unavailable?: boolean;
+  marketName?: string;
+  marketKind?: "index" | "cfd";
+  marketProvider?: string;
 }) {
   const ref = useRef<HTMLDivElement | null>(null);
+  const [state, setState] = useState<"loading" | "ready" | "unavailable">("loading");
   const { theme } = useTheme();
   const { language } = useLanguage();
   const isPt = language === "pt-BR";
 
+  const validSymbol = !!symbol && (!embedded || /^[A-Z0-9_]+:[A-Z0-9_.!]+$/.test(symbol));
+  const blocked = unavailable || !validSymbol;
   useTradingViewScript(
     ref,
     "https://s3.tradingview.com/external-embedding/embed-widget-advanced-chart.js",
@@ -136,17 +250,20 @@ export function TradingViewAdvancedChart({
       theme: theme === "dark" ? "dark" : "light",
       style: "1",
       locale: isPt ? "br" : "en",
-      allow_symbol_change: true,
+      allow_symbol_change: !embedded,
       calendar: false,
       support_host: "https://www.tradingview.com",
-    }
+    },
+    isolated ? isPt ? "Gráfico oficial TradingView" : "Official TradingView chart" : undefined,
+    !blocked, false, embedded ? setState : undefined
   );
 
   return (
-    <div className="overflow-hidden rounded-2xl border border-border/60 bg-card/60 p-3 backdrop-blur-md">
+    <div data-symbol={symbol} className={embedded ? "observatory-embedded-chart observatory-market-embed" : solid ? "min-w-0 rounded-xl border border-border bg-card p-3" : "overflow-hidden rounded-2xl border border-border/60 bg-card/60 p-3 backdrop-blur-md"}>
+      {embedded && (state !== "ready" || blocked) && <p className="observatory-widget-state" role="status">{blocked ? marketName ? isPt ? `${marketName}: indisponível para incorporação no TradingView.` : `${marketName}: embedding unavailable on TradingView.` : isPt ? "Índice verificado indisponível para esta economia." : "No verified index available for this economy." : state === "unavailable" ? isPt ? "Gráfico temporariamente indisponível." : "Chart temporarily unavailable." : isPt ? "Carregando gráfico oficial…" : "Loading official chart…"}</p>}
       <div ref={ref} className="tradingview-widget-container" style={{ minHeight: `${height}px` }} />
-      <p className="mt-1.5 text-right text-[10px] text-muted-foreground">
-        {isPt
+      <p className={`${embedded ? "mt-2.5" : "mt-1.5"} text-right text-[10px] text-muted-foreground`}>
+        {embedded ? `TradingView${marketName ? ` · ${marketName}` : ""}${marketKind === "cfd" ? ` · ${isPt ? "Referência CFD" : "CFD reference"}${marketProvider ? ` (${marketProvider})` : ""}` : ""} · ${isPt ? "Somente exibição" : "Display-only"}` : isPt
           ? "Gráfico interativo TradingView · Somente exibição (independente do painel ao lado; sem persistência em BD/Redis)"
           : "Interactive TradingView chart · Display-only (independent from overview widget; not persisted in DB/Redis)"}
       </p>
