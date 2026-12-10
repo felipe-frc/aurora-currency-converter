@@ -1,6 +1,7 @@
 using System.Net;
 using System.Threading.RateLimiting;
 using Aurora.Application.Abstractions;
+using Aurora.Application.Observatory;
 using Aurora.Application.Calculators;
 using Aurora.Application.Calendar;
 using Aurora.Application.Commodities;
@@ -197,6 +198,11 @@ public static class DependencyInjection
 
         services.AddScoped<ExchangeRateService>();
         services.AddScoped<EconomicIndicatorService>();
+        services.AddScoped<IGlobalEconomicProvider>(sp => sp.GetRequiredService<WorldBankEconomicIndicatorProvider>());
+        services.AddScoped<IGlobalEconomicProvider>(sp => sp.GetRequiredService<BisEconomicIndicatorProvider>());
+        services.AddScoped<IReferenceExchangeRateProvider>(sp => sp.GetRequiredService<FrankfurterExchangeRateProvider>());
+        services.AddScoped<ObservatoryService>();
+        services.AddScoped<ObservatoryIngestionService>();
         services.AddScoped<CommodityService>();
         services.AddScoped<EconomicCalendarService>();
         services.AddScoped<MarketDataService>();

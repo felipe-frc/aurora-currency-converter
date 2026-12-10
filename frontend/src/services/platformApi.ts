@@ -1,4 +1,5 @@
 import type {
+  ObservatoryGeography, ObservatorySnapshot, ObservatoryPanel,
   BatchConvertResponse,
   CommodityHistoryResponse,
   CommoditySummary,
@@ -148,6 +149,9 @@ export interface FixedIncomeCalculationInput {
 }
 
 export const platformApi = {
+  getObservatoryGeography: (signal?: AbortSignal) => requestJson<ObservatoryGeography>("/api/v1/observatory/geography", { signal }),
+  getObservatorySnapshot: (indicator: string, signal?: AbortSignal) => requestJson<ObservatorySnapshot>(`/api/v1/observatory/snapshot?indicator=${encodeURIComponent(indicator)}`, { signal }),
+  getObservatoryCountry: (iso3: string, tab: string, signal?: AbortSignal) => requestJson<ObservatoryPanel>(`/api/v1/observatory/countries/${encodeURIComponent(iso3)}?tab=${encodeURIComponent(tab)}`, { signal }),
   getProviders: (signal?: AbortSignal) =>
     requestJson<{ items: ProviderGovernanceDto[] }>("/api/v1/providers", { signal }).then((r) => r.items),
 
