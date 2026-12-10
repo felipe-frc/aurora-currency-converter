@@ -36,7 +36,12 @@ export default defineConfig({
         },
       }),
 
-  projects: [
+  projects: process.env.PLAYWRIGHT_BROWSER_MATRIX ? [
+    { name: "chrome", use: { ...devices["Desktop Chrome"], channel: "chrome" } },
+    { name: "edge", use: { ...devices["Desktop Edge"], channel: "msedge" } },
+    { name: "firefox", use: { ...devices["Desktop Firefox"] } },
+    { name: "webkit", use: { ...devices["Desktop Safari"] } },
+  ] : [
     {
       name: "chromium",
       use: { ...devices["Desktop Chrome"] },

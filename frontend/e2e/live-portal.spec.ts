@@ -11,7 +11,7 @@ test.describe("Aurora FX 3.0 — Live Full-Stack Financial Homologation (Real Do
   }) => {
     const pageErrors: string[] = [];
     const api500s: string[] = [];
-    page.on("pageerror", (err) => pageErrors.push(err.message));
+    page.on("pageerror", (err) => pageErrors.push(err.stack ?? err.message));
     page.on("response", (res) => {
       if (res.url().includes("localhost:8080") && res.status() >= 500) {
         api500s.push(`${res.status()} ${res.url()}`);
@@ -20,8 +20,8 @@ test.describe("Aurora FX 3.0 — Live Full-Stack Financial Homologation (Real Do
 
     // 1. Overview
     await page.goto("/");
-    await expect(page.getByRole("heading", { name: /Panorama Financeiro/i })).toBeVisible();
-    await expect(page.getByText("USD/BRL").first()).toBeVisible({ timeout: 25_000 });
+    await expect(page.getByRole("heading", { name: /Observatório financeiro global/i })).toBeVisible();
+    await expect(page.getByLabel("Explorar país ou território")).toBeEnabled({ timeout: 25_000 });
     const overviewText = await page.locator("main").innerText();
     expect(overviewText).not.toMatch(/\bNaN\b|\bInfinity\b|\bundefined\b/);
     // Ensure IC-Br is NEVER shown as BRL and US GDP never shown as 33056203 USD bilhões
@@ -155,7 +155,7 @@ test.describe("Aurora FX 3.0 — Live Full-Stack Financial Homologation (Real Do
     page,
   }) => {
     const pageErrors: string[] = [];
-    page.on("pageerror", (err) => pageErrors.push(err.message));
+    page.on("pageerror", (err) => pageErrors.push(err.stack ?? err.message));
 
     // 7. BR Equities: CVM Petrobras deduplicated (1 row for 9512) + DFP/ITR fundamentals loaded + NO misleading unavailable banner
     await page.goto("/markets/br-equities");
@@ -223,7 +223,7 @@ test.describe("Aurora FX 3.0 — Live Full-Stack Financial Homologation (Real Do
     // 13. Global search: finds accent-insensitive query and navigates
     const search = page.getByRole("searchbox").first();
     await search.fill("Petroleo");
-    await expect(page.getByRole("listbox")).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByRole("region", { name: "Resultados da pesquisa" })).toBeVisible({ timeout: 15_000 });
     await search.fill("");
 
     // 14 & 15. Language toggle (EN-US) & Theme toggle + Mobile viewport check
@@ -231,7 +231,8 @@ test.describe("Aurora FX 3.0 — Live Full-Stack Financial Homologation (Real Do
     await expect(page.locator("html")).toHaveAttribute("lang", "en-US");
     await page.locator('button[aria-label*="tema" i], button[aria-label*="theme" i]').click();
     await page.setViewportSize({ width: 390, height: 844 });
-    await expect(page.getByRole("button", { name: "Toggle navigation menu" })).toBeVisible();
+    await expect(page.getByRole("navigation", { name: "Portal navigation" })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 
     expect(pageErrors).toEqual([]);
   });
@@ -263,4 +264,54 @@ test.describe("Aurora FX 3.0 — Live Full-Stack Financial Homologation (Real Do
     expect(errors).toEqual([]);
   });
 
+  test("Observatory keeps one scene, country panel, real histories and responsive accessible controls", async ({ page }, testInfo) => {
+    const errors: string[] = [], requests: string[] = [];
+    page.on("pageerror", error => errors.push(error.message));
+    page.on("request", request => { if (request.url().includes("/observatory/")) requests.push(request.url()); });
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await page.goto("/");
+    const selector = page.getByLabel("Explorar país ou território");
+    await expect(selector).toBeEnabled();
+    await expect(page.locator(".portal-footer")).toHaveCount(0);
+    await page.getByLabel("Indicador econômico").click();
+    await expect(page.getByRole("option")).toHaveCount(8);
+    await page.keyboard.press("Escape");
+    await page.locator(".observatory-globe-stage canvas, .observatory-compatibility svg").waitFor();
+    const count = requests.length;
+    for (const [x, y] of [[500, 350], [600, 400], [800, 450], [650, 600]]) await page.mouse.move(x, y);
+    expect(requests.length).toBe(count);
+    await selector.click();
+    await page.getByRole("combobox", { name: "Pesquisar país ou território", exact: true }).fill("BRA");
+    await page.keyboard.press("Enter");
+    const panel = page.locator(".observatory-panel");
+    await expect(panel.getByRole("heading", { name: "Brasil", exact: true })).toBeVisible();
+    await expect(panel.getByText("PIB nominal · histórico anual", { exact: true })).toBeVisible({ timeout: 15_000 });
+    await expect(panel.locator(".observatory-metric-lead")).toContainText("WorldBank");
+    await panel.evaluate(el => { el.setAttribute("data-persistence", "same-panel"); });
+    await page.getByRole("tab", { name: "Fluxos" }).click();
+    await expect(panel).toContainText("Investimento direto");
+    await expect(panel).toContainText("reservas são estoques");
+    await selector.click();
+    await page.getByRole("combobox", { name: "Pesquisar país ou território", exact: true }).fill("USA");
+    await page.keyboard.press("Enter");
+    await expect(panel.getByRole("heading", { name: "Estados Unidos", exact: true })).toBeVisible();
+    await expect(panel).toHaveAttribute("data-persistence", "same-panel");
+    await expect(page.getByRole("tab", { name: "Fluxos" })).toHaveAttribute("aria-selected", "true");
+    await page.getByRole("tab", { name: "Panorama" }).click();
+    await expect(panel).toContainText("PIB per capita");
+    expect(await panel.innerText()).not.toMatch(/NaN|Infinity|undefined/);
+    if (process.env.AURORA_E2E_CAPTURE === "1") await page.screenshot({ path: testInfo.outputPath("observatory-country.png"), fullPage: true });
+    await page.getByRole("button", { name: "Fechar painel econômico" }).click();
+    await expect(panel).toHaveCount(0);
+    await expect(selector).toBeFocused();
+    for (const width of [1024, 768, 390, 320]) {
+      await page.setViewportSize({ width, height: 844 });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    }
+    await page.getByRole("button", { name: /Alterar idioma/ }).click();
+    await expect(page.getByRole("heading", { name: "Global financial observatory", exact: true })).toBeVisible();
+    await page.getByRole("button", { name: /theme/i }).click();
+    await expect(page.locator("html")).toHaveClass(/light/);
+    expect(errors).toEqual([]);
+  });
 });

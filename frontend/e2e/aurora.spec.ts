@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 
 test.describe("Aurora Currency Converter", () => {
   test.beforeEach(async ({ page }) => {
-    await page.goto("/");
+    await page.goto("/fx");
   });
 
   test("carrega a aplicação corretamente", async ({ page }) => {
@@ -97,4 +97,20 @@ test.describe("Aurora Currency Converter", () => {
     await page.getByRole("link", { name: /^Fontes$|^Sources$/i }).click();
     await expect(page).toHaveURL(/\/sources$/);
   });
+  test("preserva a composição editorial, os utilitários e a navegação horizontal em todos os tamanhos", async ({ page }) => {
+    await page.goto("/");
+    await expect(page.getByRole("heading", { name: "Observatório financeiro global", exact: true })).toBeVisible();
+    await expect(page.locator(".portal-footer")).toHaveCount(0);
+    await expect(page.locator(".portal-nav-items a")).toHaveCount(10);
+    await expect(page.getByRole("searchbox")).toHaveAttribute("placeholder", "Buscar ativo, moeda ou indicador");
+    for (const width of [1254, 1024, 768, 390, 320]) {
+      await page.setViewportSize({ width, height: 900 });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      const search = await page.getByRole("searchbox").boundingBox();
+      const utilities = await page.locator(".portal-utilities").boundingBox();
+      expect(search && utilities).toBeTruthy();
+      expect(search!.y + search!.height <= utilities!.y || utilities!.y + utilities!.height <= search!.y || search!.x + search!.width <= utilities!.x).toBe(true);
+    }
+  });
+
 });
