@@ -206,6 +206,7 @@ public sealed class RedisFinancialCache : IFinancialCache
             _ when key.StartsWith("aurora:v1:fx:latest:", StringComparison.Ordinal) => "aurora:v1:fx:latest",
             _ when key.StartsWith("aurora:v1:fx:history:", StringComparison.Ordinal) => "aurora:v1:fx:history",
             _ when key.StartsWith("aurora:v1:econ:history:", StringComparison.Ordinal) => "aurora:v1:econ:history",
+            _ when key.StartsWith("aurora:v1:observatory:", StringComparison.Ordinal) => "aurora:v1:observatory",
             _ when key.StartsWith("markets:", StringComparison.Ordinal) => "markets",
             _ when key.StartsWith("commodities:", StringComparison.Ordinal) => "commodities",
             _ when key.StartsWith("calendar:", StringComparison.Ordinal) => "calendar",

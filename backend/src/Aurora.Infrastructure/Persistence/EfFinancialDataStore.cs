@@ -283,32 +283,22 @@ public sealed class EfFinancialDataStore : IFinancialDataStore
         return upserted;
     }
 
-    public async Task<IReadOnlyList<EconomicIndicatorObservation>> GetLatestEconomicIndicatorsAsync(
-        CancellationToken cancellationToken)
+    public Task<IReadOnlyList<EconomicIndicatorObservation>> GetLatestEconomicIndicatorsAsync(CancellationToken cancellationToken) =>
+        ReadLatestEconomicAsync(_db.EconomicIndicators.Where(e => !e.IndicatorCode.StartsWith("OBS_")), cancellationToken);
+
+    public Task<IReadOnlyList<EconomicIndicatorObservation>> GetLatestEconomicIndicatorsAsync(
+        string prefix, string? countryCode, CancellationToken cancellationToken) =>
+        ReadLatestEconomicAsync(_db.EconomicIndicators.Where(e => e.IndicatorCode.StartsWith(prefix)
+            && (countryCode == null || e.CountryCode == countryCode)), cancellationToken);
+
+    private static async Task<IReadOnlyList<EconomicIndicatorObservation>> ReadLatestEconomicAsync(
+        IQueryable<EconomicIndicatorEntity> query, CancellationToken cancellationToken)
     {
-        var codes = await _db.EconomicIndicators
-            .AsNoTracking()
-            .Select(e => e.IndicatorCode)
-            .Distinct()
-            .OrderBy(c => c)
+        // One server-side grouped query, rather than one round trip per global series.
+        var rows = await query.AsNoTracking().GroupBy(e => e.IndicatorCode)
+            .Select(g => g.OrderByDescending(e => e.ReferenceDate).ThenByDescending(e => e.IngestedAtUtc).First())
             .ToListAsync(cancellationToken);
-
-        var results = new List<EconomicIndicatorObservation>(codes.Count);
-        foreach (var code in codes)
-        {
-            var latest = await _db.EconomicIndicators
-                .AsNoTracking()
-                .Where(e => e.IndicatorCode == code)
-                .OrderByDescending(e => e.ReferenceDate)
-                .FirstOrDefaultAsync(cancellationToken);
-
-            if (latest is not null)
-            {
-                results.Add(MapEconomicObservation(latest));
-            }
-        }
-
-        return results;
+        return rows.OrderBy(e => e.IndicatorCode).Select(MapEconomicObservation).ToArray();
     }
 
     public async Task<(IReadOnlyList<EconomicIndicatorObservation> Items, int TotalCount)> GetEconomicHistoryPageAsync(
@@ -397,6 +387,7 @@ public sealed class EfFinancialDataStore : IFinancialDataStore
             var key = (obs.IndicatorCode, obs.ReferenceDate, obs.Provider);
             if (existingMap.TryGetValue(key, out var tracked))
             {
+                tracked.ObservationStatus = obs.ObservationStatus;
                 tracked.Value = obs.Value;
                 tracked.Unit = obs.Unit;
                 tracked.NamePtBr = obs.NamePtBr;
@@ -409,6 +400,7 @@ public sealed class EfFinancialDataStore : IFinancialDataStore
             {
                 _db.EconomicIndicators.Add(new EconomicIndicatorEntity
                 {
+                    ObservationStatus = obs.ObservationStatus,
                     IndicatorCode = obs.IndicatorCode,
                     SourceSeriesCode = obs.SourceSeriesCode,
                     CountryCode = obs.CountryCode,
@@ -544,6 +536,6 @@ public sealed class EfFinancialDataStore : IFinancialDataStore
             entity.ReferenceDate,
             entity.IngestedAtUtc,
             entity.Provider,
-            entity.Attribution);
+            entity.Attribution) { ObservationStatus = entity.ObservationStatus };
     }
 }

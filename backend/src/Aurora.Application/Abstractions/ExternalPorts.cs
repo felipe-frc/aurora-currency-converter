@@ -77,6 +77,18 @@ public interface IEconomicIndicatorProvider
         CancellationToken cancellationToken);
 }
 
+public interface IGlobalEconomicProvider
+{
+    string ProviderSlug { get; }
+    Task<IReadOnlyList<EconomicIndicatorObservation>> FetchGlobalObservationsAsync(
+        Observatory.ObservatoryIndicator indicator, DateOnly from, DateOnly to, CancellationToken cancellationToken);
+}
+
+public interface IReferenceExchangeRateProvider
+{
+    Task<IReadOnlyList<ExchangeRate>> FetchGlobalReferenceRatesAsync(DateOnly? from, CancellationToken cancellationToken);
+}
+
 public interface IFinancialDataStore
 {
     Task<IReadOnlyList<CurrencyMetadata>> GetActiveCurrenciesAsync(CancellationToken cancellationToken);
@@ -110,6 +122,11 @@ public interface IFinancialDataStore
 
     Task<IReadOnlyList<EconomicIndicatorObservation>> GetLatestEconomicIndicatorsAsync(
         CancellationToken cancellationToken);
+
+    async Task<IReadOnlyList<EconomicIndicatorObservation>> GetLatestEconomicIndicatorsAsync(
+        string prefix, string? countryCode, CancellationToken cancellationToken) =>
+        (await GetLatestEconomicIndicatorsAsync(cancellationToken)).Where(o => o.IndicatorCode.StartsWith(prefix, StringComparison.Ordinal)
+            && (countryCode is null || o.CountryCode == countryCode)).ToArray();
 
     Task<(IReadOnlyList<EconomicIndicatorObservation> Items, int TotalCount)> GetEconomicHistoryPageAsync(
         string indicatorCode,

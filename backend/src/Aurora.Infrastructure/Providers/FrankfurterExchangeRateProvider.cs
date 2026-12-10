@@ -4,13 +4,14 @@ using System.Net;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Aurora.Application.Abstractions;
+using Aurora.Application.Observatory;
 using Aurora.Domain.Assets;
 using Aurora.Domain.MarketData;
 using Aurora.Domain.ValueObjects;
 
 namespace Aurora.Infrastructure.Providers;
 
-public sealed class FrankfurterExchangeRateProvider : IExchangeRateProvider
+public sealed class FrankfurterExchangeRateProvider : IExchangeRateProvider, IReferenceExchangeRateProvider
 {
     // ARS is not published by the ECB/Frankfurter reference feed; handled cleanly via SupportsPair.
     private static readonly HashSet<string> UnsupportedByEcb = new(StringComparer.Ordinal) { "ARS" };
@@ -75,7 +76,7 @@ public sealed class FrankfurterExchangeRateProvider : IExchangeRateProvider
 
     private async Task<IReadOnlyList<ExchangeRate>> ExecuteRatesQueryAsync(
         string relativePath,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, bool ecbOnly = false, bool monthly = false)
     {
         var sw = Stopwatch.StartNew();
         try
@@ -125,6 +126,7 @@ public sealed class FrankfurterExchangeRateProvider : IExchangeRateProvider
 
             foreach (var row in rows)
             {
+                if (ecbOnly && row.Base == row.Quote) continue;
                 if (string.IsNullOrWhiteSpace(row.Base) ||
                     string.IsNullOrWhiteSpace(row.Quote) ||
                     string.IsNullOrWhiteSpace(row.Date) ||
@@ -137,9 +139,9 @@ public sealed class FrankfurterExchangeRateProvider : IExchangeRateProvider
                 }
 
                 // ECB official reference cut occurs around 16:00 CET (~15:00 UTC)
-                var referenceUtc = new DateTimeOffset(refDate.ToDateTime(new TimeOnly(15, 0, 0)), TimeSpan.Zero);
+                var referenceUtc = new DateTimeOffset(refDate.ToDateTime(ecbOnly ? TimeOnly.MinValue : new TimeOnly(15, 0, 0)), TimeSpan.Zero);
                 var pair = new CurrencyPair(CurrencyCode.Parse(row.Base), CurrencyCode.Parse(row.Quote));
-                mapped.Add(new ExchangeRate(pair, row.Rate.Value, referenceUtc, ingestedAtUtc, DisplayName, DataGranularity.Daily, ValidityState.Valid));
+                mapped.Add(new ExchangeRate(pair, row.Rate.Value, referenceUtc, ingestedAtUtc, ecbOnly ? ObservatoryCatalog.FxProvider : DisplayName, monthly ? DataGranularity.Monthly : DataGranularity.Daily, ValidityState.Valid));
             }
 
             sw.Stop();
@@ -162,6 +164,13 @@ public sealed class FrankfurterExchangeRateProvider : IExchangeRateProvider
             _telemetry.RecordProviderCall(ProviderSlug, "network_error", sw.Elapsed.TotalMilliseconds);
             throw new ExternalProviderException(DisplayName, ExternalProviderErrorCode.UpstreamUnavailable, "Frankfurter could not be reached.", null, ex);
         }
+    }
+
+    public Task<IReadOnlyList<ExchangeRate>> FetchGlobalReferenceRatesAsync(DateOnly? from, CancellationToken cancellationToken)
+    {
+        var path = "rates?base=USD&providers=ECB";
+        if (from is not null) path += $"&from={from:yyyy-MM-dd}&group=month";
+        return ExecuteRatesQueryAsync(path, cancellationToken, ecbOnly: true, monthly: from is not null);
     }
 
     private sealed class FrankfurterRateDto

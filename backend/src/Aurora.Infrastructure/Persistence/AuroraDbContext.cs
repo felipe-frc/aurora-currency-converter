@@ -50,6 +50,7 @@ public sealed class ExchangeRateEntity
 
 public sealed class EconomicIndicatorEntity
 {
+    public string? ObservationStatus { get; set; }
     public long Id { get; set; }
     public string IndicatorCode { get; set; } = string.Empty;
     public string SourceSeriesCode { get; set; } = string.Empty;
@@ -317,6 +318,7 @@ public sealed class AuroraDbContext : DbContext
         modelBuilder.Entity<EconomicIndicatorEntity>(b =>
         {
             b.ToTable("economic_indicators");
+            b.Property(x => x.ObservationStatus).HasColumnName("observation_status").HasMaxLength(32);
             b.HasKey(x => x.Id);
             b.Property(x => x.Id).HasColumnName("id").UseIdentityByDefaultColumn();
             b.Property(x => x.IndicatorCode).HasColumnName("indicator_code").HasMaxLength(40).IsRequired();
