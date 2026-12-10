@@ -193,6 +193,13 @@ export default function SourcesPage() {
           })}
         </div>
       )}
+      <p className="text-xs text-muted-foreground">
+        {isPt ? "Recursos visuais: " : "Visual assets: "}
+        <a className="portal-section-link" href="https://github.com/twitter/twemoji" target="_blank" rel="noreferrer">Twemoji 14.0.2</a>
+        {" © Twitter and contributors · "}
+        <a className="portal-section-link" href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC-BY 4.0</a>
+        {isPt ? " (recorte circular). Fonte IBM Plex Sans: SIL OFL 1.1." : " (circular crop). IBM Plex Sans font: SIL OFL 1.1."}
+      </p>
     </div>
   );
 }
