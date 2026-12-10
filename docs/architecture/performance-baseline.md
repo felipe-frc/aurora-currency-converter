@@ -152,3 +152,41 @@ A API consolida OpenTelemetry nativo em `Program.cs` e `AuroraMetrics.cs` (`Mete
 - **Hardware único compartilhado:** os testes de `1` vs. `2` instâncias compartilham os mesmos 12 vCPUs do WSL 2 com k6, PostgreSQL e Redis; o ganho demonstrado localmente é de redução de `-41%` a `-47%` no pico de CPU por réplica e alta disponibilidade de réplica, não de `2x` throughput linear (que exige nós computacionais independentes e carga open-loop).
 - **Proxy reverso em produção:** o rate limiter utiliza `Connection.RemoteIpAddress` diretamente por segurança contra spoofing de `X-Forwarded-For`; em produção atrás de reverse proxy/CDN confiável, deve-se configurar `ForwardedHeadersMiddleware` restrito aos IPs conhecidos do proxy/ingress.
 - **Widgets TradingView:** os iframes oficiais de exibição (`/markets/*`) são carregados sob demanda (`IntersectionObserver` + `requestIdleCallback`), permanecendo fora do controle do bundle Aurora FX.
+
+
+## 8. Observatório — laboratório de 2026-12-05
+
+O baseline anterior continua histórico. A nova carga tem respostas geográficas/financeiras e mix diferentes; não se afirma melhoria percentual ou equivalência com os 1.292 req/s do cenário `full` anterior. O observatório usa os mesmos mecanismos de cache, isolamento de HTTP, leases e rate limiting. A stack normal não teve limites relaxados; a capacidade foi medida em PostgreSQL/Redis descartáveis, com credenciais de teste, ingestão desligada, transporte externo bloqueado e somente dados financeiros públicos. Nenhuma chave definitiva foi lida.
+
+O script k6 existente passou a oferecer `SCENARIO=observatory_cold` (16 iterações, uma VU) e `SCENARIO=observatory` (50s, rampa 1/10/25/50/75/1 VUs). Cada iteração solicita um dos oito snapshots e uma aba real de BRA/USA. Os checks exigem valores decimais string, referência, sincronização, série e identidade da resposta. As duas réplicas compartilham PostgreSQL, Redis e orçamento por IP; elas competem no mesmo host, portanto não demonstram escalabilidade linear de máquinas independentes.
+
+Resultados finais com código final, 1.507 observações econômicas públicas e **1.102 registros ECB** no banco descartável:
+
+| Cenário | Requisições válidas | req/s | p50 | p95 | p99 | máximo | erros inesperados |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Frio/aquecimento, 1 VU, 16 iterações | 32 | 5,45 | 17,29ms | 192,88ms | 2,29s | 3,21s | 0 |
+| Uma réplica, rampa de 50s | 20.244 | 404,42 | 6,96ms | 44,60ms | 72,74ms | 119,30ms | 0 |
+| Duas réplicas, mesma rampa | 21.026 | 420,17 | 5,59ms | 32,70ms | 63,03ms | 2,86s | 0 |
+
+A rampa tem alvo de 75 VUs; o contador amostrado atingiu **74 VUs**. Houve 100% de checks semânticos nos três cenários. O máximo de 2,86s na execução com duas réplicas permanece registrado; a inicialização da segunda réplica não foi isolada do ensaio. A pequena diferença de throughput não comprova ganho linear. As medições iniciais sem histórico FX completo não substituem estes resultados finais.
+
+Ensaios operacionais: em duas réplicas limitadas a 60/60s, 80 requisições produziram **60 HTTP 200 e 20 HTTP 429 esperados**, sem 5xx. Redis pausado manteve snapshot HTTP 200 via PostgreSQL; PostgreSQL pausado manteve snapshot previamente cacheado HTTP 200; parada da segunda réplica manteve a primeira HTTP 200. As 1.507 observações do banco descartável permaneceram presentes após as falhas. Isso não comprova leitura fria durante indisponibilidade de PostgreSQL: sem dado cacheado a falha deve permanecer explícita, não inventar valores.
+
+Antes das falhas, Redis registrou 44.790 hits e 143 misses (99,68% sobre esses contadores agregados), zero evictions; PostgreSQL tinha 89 seq scans e 8 index scans acumulados desde sua criação, incluindo migrations e preparação, sem alegação de delta zero. Uma amostra durante carga mostrou API 112,51% CPU / 103,1 MiB, Redis 9,04% / 10,05 MiB e PostgreSQL 0% / 43,05 MiB. São amostras pontuais, não médias nem picos. A memória da API após os ensaios chegou a 189,8 MiB; não é memória gráfica do browser.
+
+### Renderização e limites observados
+
+Globe.GL e Three.js são carregados em chunk exclusivo da Visão Geral: aproximadamente **2.058 kB / 582 kB gzip**, contra entrada geral de **75,58 kB / 23,65 kB gzip**. Há aviso de chunk grande, registrado sem elevar limites ou escondê-lo; o motor não entra nas demais rotas. Geometria Natural Earth local evita dependência de CDN no hover. O perfil mede `renderer.info.render.frame`, frame time do agendador, qualidade e recursos; não usa uma segunda renderização própria.
+
+DPR e curvatura descem em duas janelas de 2s abaixo de 45 FPS; no menor nível, três janelas consecutivas abaixo de 30 FPS acionam o mapa geográfico real. Subida de qualidade exige quatro janelas estáveis >55 FPS. A renderização pausa com documento oculto ou globo fora da tela. Perda de contexto mantém seleção por SVG e lista; retry recria uma única cena. Redução de movimento desliga rotação automática e transições. Não se promete 60 FPS em hardware que não foi medido.
+
+Perfil completo inicial: Chrome 158, Edge 158, Firefox 153 e WebKit 26.5 em Windows headless; viewport 1440×1000 e Chrome 390×844. Chrome observou 29,5–47,3 FPS, mobile 30,2–48,4, Edge 24,8–41,3 e Firefox 21,3–27 antes de adaptação; WebKit 5,3–14,3 ativou corretamente o mapa. Após o refinamento adaptativo, Chrome em economia observou 26,3–38,7 FPS (frame p95 33,4–50,2ms), Firefox 25,8–35,7 (p95 33,3–53ms); WebKit novamente passou pelos três níveis e pelo fallback. A meta de 60 FPS não foi comprovada neste laboratório; a alternativa geográfica permanece necessária no WebKit testado. Essas medições não equivalem a Safari/iOS físico ou dispositivo Android real.
+
+LCP observado: Chrome 532ms, mobile 500ms, Edge 524ms, Firefox 865ms, WebKit 1514ms. **LCP não mede a pintura do conteúdo do canvas**. CLS: 0,0068 / 0,0203 / 0,0067 / 0 / 0 respectivamente. Máximo Event Timing de interações de laboratório: 112 / 80 / 80 / 56 / 176ms, **proxy de INP, não INP de campo**. Long tasks Chrome: dez, máximo 223ms; mobile oito, máximo 197ms; Edge dez, máximo 245ms. A ausência da API nos outros engines não significa zero long tasks. Heap observado no perfil completo: Chrome 124,85MB, mobile 82,90MB, Edge 94,07MB; não foi medida VRAM. O renderizador reportou 578 geometrias e zero texturas neste material sem textura.
+
+Seis montagens por navegação SPA, com GC de laboratório e widgets externos bloqueados apenas para isolar o motor: heap 60,91→65,57MB (64,35→65,57MB após aquecimento), um canvas em cada montagem, 447 nós após aquecimento e zero erros. Isso não prova ausência de crescimento em sessões longas. O teste unitário verifica descarte de renderer/contexto e observadores; o E2E verifica remoção da cena e seleção após perda de contexto.
+
+Evidências JSON e PNG ficam fora do Git, no diretório de visualizações autorizado da sessão. Os testes de interação e falha passaram nos quatro engines; a compatibilidade funcional não implica igual desempenho de WebGL. Capturas desktop, painel, mercados, mobile e tema claro/inglês acompanham a homologação local.
+
+
+O ticker mantém o embed original após a correção de seu carregamento tardio; scripts que já começaram a baixar concluem em wrapper destacado e são descartados em load/error. Não há iframe extra, proxy ou tratamento de cotações. A verificação de desempenho acima mede o mesmo motor geográfico e layout; não atribui ao Aurora controle sobre latência e renderização do serviço externo.
