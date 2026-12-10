@@ -21,6 +21,9 @@ interface FinancialSeriesChartProps {
   height?: number;
   smaWindow?: number;
   disableSma?: boolean;
+  compactValues?: boolean;
+  solid?: boolean;
+  embedded?: boolean;
 }
 
 export function FinancialSeriesChart({
@@ -31,6 +34,9 @@ export function FinancialSeriesChart({
   height = 280,
   smaWindow = 7,
   disableSma = false,
+  compactValues = false,
+  solid = false,
+  embedded = false,
 }: FinancialSeriesChartProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const { theme } = useTheme();
@@ -68,6 +74,7 @@ export function FinancialSeriesChart({
         width: el.clientWidth || 640,
         height,
         layout: {
+          attributionLogo: !embedded,
           background: { type: ColorType.Solid, color: "transparent" },
           textColor: isDark ? "#cbd5e1" : "#334155",
         },
@@ -75,7 +82,8 @@ export function FinancialSeriesChart({
           vertLines: { color: isDark ? "rgba(148,163,184,0.12)" : "rgba(15,23,42,0.08)" },
           horzLines: { color: isDark ? "rgba(148,163,184,0.12)" : "rgba(15,23,42,0.08)" },
         },
-        rightPriceScale: { borderVisible: false },
+        localization: compactValues ? { locale: language, priceFormatter: (value: number) => new Intl.NumberFormat(language, { notation: "compact", maximumFractionDigits: 2 }).format(value) } : undefined,
+        rightPriceScale: { borderVisible: false, ...(embedded ? { scaleMargins: { top: 0.22, bottom: 0.18 } } : {}) },
         timeScale: { borderVisible: false },
       });
 
@@ -90,10 +98,12 @@ export function FinancialSeriesChart({
         candleSeries.setData(ohlcBars);
       } else {
         const areaSeries = chart.addSeries(AreaSeries, {
-          lineColor: "#6366f1",
-          topColor: "rgba(99, 102, 241, 0.35)",
-          bottomColor: "rgba(99, 102, 241, 0.02)",
+          lineColor: compactValues || solid ? "#DDA94D" : "#6366f1",
+          topColor: solid ? "rgba(197, 138, 36, 0.15)" : "rgba(99, 102, 241, 0.35)",
+          bottomColor: solid ? "rgba(197, 138, 36, 0.01)" : "rgba(99, 102, 241, 0.02)",
           lineWidth: 2,
+          // The main card already shows the last compact value; avoid a duplicate badge over the short axis.
+          ...(embedded ? { priceLineVisible: false, lastValueVisible: !compactValues } : {}),
         });
         areaSeries.setData(sortedPoints);
 
@@ -106,7 +116,11 @@ export function FinancialSeriesChart({
         }
       }
 
-      chart.timeScale().fitContent();
+      if (solid && sortedPoints.length > 1) {
+        // Leave native chart space for complete date labels at both edges.
+        const margin = Math.max(1, sortedPoints.length / 12);
+        chart.timeScale().setVisibleLogicalRange({ from: -margin, to: sortedPoints.length - 1 + margin });
+      } else chart.timeScale().fitContent();
 
       const observer =
         typeof ResizeObserver !== "undefined"
@@ -126,11 +140,11 @@ export function FinancialSeriesChart({
     } catch {
       return undefined;
     }
-  }, [theme, sortedPoints, ohlcBars, height, showSma, smaPoints]);
+  }, [theme, sortedPoints, ohlcBars, height, showSma, smaPoints, compactValues, language, solid, embedded]);
 
   return (
-    <div className="rounded-2xl border border-border/60 bg-card/70 p-4 backdrop-blur-md">
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+    <div className={embedded ? "observatory-embedded-chart" : solid ? "min-w-0 rounded-xl border border-border bg-card p-3" : "rounded-2xl border border-border/60 bg-card/70 p-4 backdrop-blur-md"}>
+      {!embedded && <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div>
           <h3 className="text-sm font-semibold text-foreground">{title}</h3>
           {unit && <p className="text-xs text-muted-foreground">{unit}</p>}
@@ -148,15 +162,15 @@ export function FinancialSeriesChart({
             {t.smaToggle} ({smaWindow})
           </button>
         )}
-      </div>
+      </div>}
       <div
         ref={containerRef}
-        className="w-full"
+        className="financial-chart-plot w-full"
         style={{ minHeight: `${height}px` }}
         aria-label={title}
       />
-      <p className="mt-2 text-right text-[11px] text-muted-foreground">
-        Charts powered by TradingView Lightweight Charts™ (Apache 2.0)
+      <p className={`${embedded ? "mt-0" : "mt-2"} text-right text-[11px] text-muted-foreground`}>
+        {embedded ? <a href="https://www.tradingview.com/" target="_blank" rel="noreferrer">Charts powered by TradingView Lightweight Charts™ (Apache 2.0)</a> : "Charts powered by TradingView Lightweight Charts™ (Apache 2.0)"}
       </p>
     </div>
   );
