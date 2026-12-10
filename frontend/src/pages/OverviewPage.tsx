@@ -1,320 +1,126 @@
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowRight, Calculator, Calendar, Flame, Globe2, ShieldCheck, TrendingUp } from "lucide-react";
-import { Link } from "wouter";
-import Home from "@/pages/Home";
-import {
-  BackendUnavailableBanner,
-  EmptyCard,
-  LoadingCard,
-  ProvenanceBar,
-} from "@/components/portal/StateCards";
-import { TradingViewTickerTape } from "@/components/widgets/TradingViewWidgets";
+import { Globe2, LocateFixed, MapPin, Minus, Pause, Play, Plus } from "lucide-react";
 import { useLanguage } from "@/contexts/useLanguage";
-import { getPortalCopy } from "@/i18n/portalTranslations";
+import { ErrorCard, LoadingCard } from "@/components/portal/StateCards";
+import { indicatorName } from "@/components/observatory/observatoryFormat";
+import { CountrySelector } from "@/components/observatory/CountrySelector";
+import { IndicatorLegend } from "@/components/observatory/IndicatorLegend";
+import { indicatorIcons } from "@/components/observatory/observatoryIcons";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import type { GlobeHandle } from "@/components/observatory/GlobeStage";
+import type { GeographicPoint } from "@/components/observatory/observatoryGeography";
+import { useObservatoryLocation } from "@/components/observatory/useObservatoryLocation";
 import { isPlatformBackendConfigured, platformApi } from "@/services/platformApi";
-import {
-  formatCommodityDisplay,
-  formatIndicatorDisplay,
-  formatNumber,
-  localizeCategory,
-  localizeFrequency,
-  localizePriceType,
-} from "@/utils/financialFormatters";
+// Start the route-only engine download alongside geography, not after its response.
+const globeModule = import("@/components/observatory/GlobeStage");
+const GlobeStage = lazy(() => globeModule.then(m => ({ default: m.GlobeStage })));
+const CountryPanel = lazy(() => import("@/components/observatory/CountryPanel").then(m => ({ default: m.CountryPanel })));
+const WorldAnalysis = lazy(() => import("@/components/observatory/WorldAnalysis").then(m => ({ default: m.WorldAnalysis })));
+const Ticker = lazy(() => import("@/components/widgets/TradingViewWidgets").then(m => ({ default: m.TradingViewTickerTape })));
 
 export default function OverviewPage() {
-  const { language } = useLanguage();
-  const isPt = language === "pt-BR";
-  const t = getPortalCopy(language);
-  const backendEnabled = isPlatformBackendConfigured();
-
-  const today = new Date();
-  const fromIso = today.toISOString().slice(0, 10);
-  const toIso = new Date(today.getTime() + 45 * 86400_000).toISOString().slice(0, 10);
-
-  const ratesQuery = useQuery({
-    queryKey: ["overview", "fx-latest"],
-    queryFn: ({ signal }) => platformApi.getLatestRates("USD", ["BRL", "EUR", "GBP", "JPY", "CHF", "CAD"], signal),
-    enabled: backendEnabled,
-  });
-
-  const econQuery = useQuery({
-    queryKey: ["overview", "economics"],
-    queryFn: ({ signal }) => platformApi.getEconomicIndicators(signal),
-    enabled: backendEnabled,
-  });
-
-  const commoditiesQuery = useQuery({
-    queryKey: ["overview", "commodities"],
-    queryFn: ({ signal }) => platformApi.getCommodities(signal),
-    enabled: backendEnabled,
-  });
-
-  const calendarQuery = useQuery({
-    queryKey: ["overview", "calendar", fromIso, toIso],
-    queryFn: ({ signal }) => platformApi.getCalendarEvents(fromIso, toIso, undefined, undefined, 1, 6, signal),
-    enabled: backendEnabled,
-  });
-
-  // Prioritize flagship indicators in overview
-  const featuredIndicatorOrder = [
-    "BR_SELIC_TARGET",
-    "BR_IPCA_12M",
-    "US_BIS_POLICY_RATE",
-    "EU_ECB_DFR_RATE",
-    "US_BEA_GDP_NOMINAL",
-    "US_BEA_GDP_REAL",
-    "US_BLS_UNEMPLOYMENT",
-    "EU_EUROSTAT_HICP_YOY",
-  ];
-  const overviewIndicators = (() => {
-    const all = econQuery.data ?? [];
-    const byCode = new Map(all.map((i) => [i.code, i]));
-    const picked = featuredIndicatorOrder
-      .map((code) => byCode.get(code))
-      .filter((x): x is NonNullable<typeof x> => Boolean(x));
-    if (picked.length >= 8) return picked.slice(0, 8);
-    const rest = all.filter((i) => !picked.some((p) => p.code === i.code));
-    return [...picked, ...rest].slice(0, 8);
-  })();
-
-  const featuredCommodityOrder = [
-    "EIA_BRENT_SPOT",
-    "EIA_WTI_SPOT",
-    "EIA_HENRY_HUB_GAS",
-    "WB_GOLD",
-    "ICBR_TOTAL",
-    "ICBR_AGRO",
-  ];
-  const overviewCommodities = (() => {
-    const all = commoditiesQuery.data ?? [];
-    const byCode = new Map(all.map((c) => [c.code, c]));
-    const picked = featuredCommodityOrder
-      .map((code) => byCode.get(code))
-      .filter((x): x is NonNullable<typeof x> => Boolean(x));
-    const rest = all.filter((c) => !picked.some((p) => p.code === c.code));
-    return [...picked, ...rest].slice(0, 6);
-  })();
-
+  const { language } = useLanguage(), isPt = language === "pt-BR";
+  const enabled = isPlatformBackendConfigured();
+  const [indicator, setIndicator] = useState("gdp"), [selected, setSelected] = useState<string>(), [tab, setTab] = useState("overview");
+  const [rotating, setRotating] = useState(true), [closing, setClosing] = useState(false);
+  const [locationPoint, setLocationPoint] = useState<GeographicPoint>();
+  const [activeBand, setActiveBand] = useState<number>();
+  const [view, setView] = useState<"globe" | "analysis">("globe");
+  const [sceneReady, setSceneReady] = useState(false);
+  const scenePresented = useCallback(() => setSceneReady(true), []);
+  const [reducedMotion, setReducedMotion] = useState(() => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false);
+  const globe = useRef<GlobeHandle>(null), leader = useRef<SVGPathElement>(null), panel = useRef<HTMLElement>(null), selector = useRef<HTMLButtonElement>(null);
+  const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const root = useRef<HTMLDivElement>(null), ticker = useRef<HTMLDivElement>(null);
+  const geography = useQuery({ queryKey: ["observatory", "geography"], queryFn: ({ signal }) => platformApi.getObservatoryGeography(signal), enabled, staleTime: 24 * 3600_000 });
+  const snapshot = useQuery({ queryKey: ["observatory", "snapshot", indicator], queryFn: ({ signal }) => platformApi.getObservatorySnapshot(indicator, signal), enabled: enabled && sceneReady && view === "globe", staleTime: 60_000, refetchInterval: query => query.state.data?.coverage === 0 ? 5000 : false });
+  const data = snapshot.data;
+  const country = geography.data?.countries.find(c => c.iso3 === selected);
+  useEffect(() => {
+    const media = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+    const change = () => setReducedMotion(media?.matches ?? false);
+    media?.addEventListener("change", change);
+    return () => { media?.removeEventListener("change", change); if (closeTimer.current) clearTimeout(closeTimer.current); };
+  }, []);
+  const applySelection = (iso3: string, point?: GeographicPoint) => {
+    setLocationPoint(point);
+    if (closeTimer.current) clearTimeout(closeTimer.current);
+    setClosing(false); if (!selected) setTab("overview"); setSelected(iso3);
+  };
+  const location = useObservatoryLocation(geography.data?.features, applySelection, language);
+  const select = (iso3: string) => { location.cancel(); applySelection(iso3); };
+  const close = () => {
+    location.cancel(); setLocationPoint(undefined);
+    if (closeTimer.current) clearTimeout(closeTimer.current);
+    setClosing(true); selector.current?.focus({ preventScroll: true });
+    closeTimer.current = setTimeout(() => { setSelected(undefined); setClosing(false); }, reducedMotion ? 0 : 350);
+  };
+  const restore = () => {
+    if (selected) close();
+    else { location.cancel(); setLocationPoint(undefined); globe.current?.reset(); }
+  };
+  useLayoutEffect(() => {
+    const element = root.current, tape = ticker.current;
+    if (!element || !tape) return;
+    let measureFrame = 0;
+    const measure = () => {
+      const style = getComputedStyle(element), tapeStyle = getComputedStyle(tape);
+      const available = (window.visualViewport?.height ?? window.innerHeight) - (element.getBoundingClientRect().top + window.scrollY)
+        - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom) - tape.getBoundingClientRect().height - parseFloat(tapeStyle.marginTop);
+      const height = `${Math.max(180, Math.floor(available))}px`;
+      if (element.style.getPropertyValue("--observatory-available-height") !== height) element.style.setProperty("--observatory-available-height", height);
+    };
+    const scheduleMeasure = () => {
+      cancelAnimationFrame(measureFrame);
+      measureFrame = requestAnimationFrame(() => { measureFrame = 0; measure(); });
+    };
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(scheduleMeasure);
+    observer?.observe(tape);
+    const header = document.querySelector(".portal-header");
+    if (header) observer?.observe(header);
+    window.addEventListener("resize", scheduleMeasure); window.visualViewport?.addEventListener("resize", scheduleMeasure); measure();
+    return () => { observer?.disconnect(); cancelAnimationFrame(measureFrame); window.removeEventListener("resize", scheduleMeasure); window.visualViewport?.removeEventListener("resize", scheduleMeasure); };
+  }, []);
+  const rotationLabel = isPt ? "Pausar ou retomar rotação" : "Pause or resume rotation";
   return (
-    <div className="space-y-6">
-      <section className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
-            {t.overview.title}
-          </h1>
-          <p className="mt-1 text-sm text-muted-foreground">{t.overview.subtitle}</p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <Link
-            href="/fx"
-            className="inline-flex items-center gap-1.5 rounded-xl bg-primary px-3.5 py-2 text-xs font-semibold text-primary-foreground shadow hover:opacity-90"
-          >
-            <TrendingUp className="h-3.5 w-3.5" />
-            {isPt ? "Conversor Completo" : "Full Converter"}
-            <ArrowRight className="h-3.5 w-3.5" />
-          </Link>
-          <Link
-            href="/calculators"
-            className="inline-flex items-center gap-1.5 rounded-xl border border-border/60 bg-card/70 px-3.5 py-2 text-xs font-semibold text-foreground hover:bg-accent"
-          >
-            <Calculator className="h-3.5 w-3.5" />
-            {t.nav.calculators}
-          </Link>
-          <Link
-            href="/sources"
-            className="inline-flex items-center gap-1.5 rounded-xl border border-border/60 bg-card/70 px-3.5 py-2 text-xs font-semibold text-foreground hover:bg-accent"
-          >
-            <ShieldCheck className="h-3.5 w-3.5" />
-            {isPt ? "Fontes & Metodologia" : "Sources & Methodology"}
-          </Link>
-        </div>
-      </section>
-
-      <TradingViewTickerTape />
-
-      {!backendEnabled && (
-        <div className="space-y-6">
-          <BackendUnavailableBanner />
-          <section aria-label={t.overview.quickActions}>
-            <Home />
-          </section>
-        </div>
-      )}
-
-      {backendEnabled && (
-        <>
-          {/* FX Rates */}
-          <section className="space-y-3">
-            <div className="flex items-center justify-between">
-              <h2 className="text-lg font-semibold text-foreground">{t.overview.fxSection}</h2>
-              <Link href="/fx" className="text-xs font-medium text-primary hover:underline">
-                {t.nav.fx} →
-              </Link>
+    <div ref={root} className="observatory">
+      <h1 className="sr-only">{isPt ? "Observatório financeiro global" : "Global financial observatory"}</h1>
+      <div className="observatory-view-tabs" role="tablist" aria-label={isPt ? "Visualização da Visão Geral" : "Overview view"}>
+        {(["globe", "analysis"] as const).map(id => <button key={id} id={`observatory-view-${id}`} type="button" role="tab" aria-selected={view === id} aria-controls={`observatory-view-panel-${id}`} tabIndex={view === id ? 0 : -1} onClick={() => setView(id)} onKeyDown={event => { if (event.key === "ArrowRight" || event.key === "ArrowLeft") { event.preventDefault(); const next = id === "globe" ? "analysis" : "globe"; setView(next); document.getElementById(`observatory-view-${next}`)?.focus(); } }}>{id === "globe" ? isPt ? "Observatório" : "Observatory" : isPt ? "Análise Mundial" : "World Analysis"}</button>)}
+      </div>
+      <div hidden={view !== "globe"} role="tabpanel" id="observatory-view-panel-globe" aria-labelledby="observatory-view-globe" className={`observatory-workspace${country ? " has-country" : ""}`}>
+        <div className="observatory-sidebar">
+          <div className="observatory-controls" aria-label={isPt ? "Controles do observatório" : "Observatory controls"}>
+            <div className="observatory-field"><label id="observatory-indicator-label">{isPt ? "Indicador econômico" : "Economic indicator"}</label>
+              <Select value={indicator} onValueChange={value => { setActiveBand(undefined); setIndicator(value); }} disabled={!data}>
+                <SelectTrigger unstyled aria-labelledby="observatory-indicator-label" className="observatory-select-trigger"><SelectValue /></SelectTrigger>
+                <SelectContent className="observatory-select-menu border-border bg-card text-foreground" viewportClassName="observatory-indicator-options">
+                  {(data?.layers ?? [{ id: "gdp", namePt: "PIB nominal", nameEn: "Nominal GDP" }]).map(layer => { const Icon = indicatorIcons[layer.id as keyof typeof indicatorIcons] ?? Globe2; return <SelectItem key={layer.id} value={layer.id} textValue={indicatorName(layer, language)} className="observatory-indicator-option"><Icon size={16} aria-hidden="true" /><span>{indicatorName(layer, language)}</span></SelectItem>; })}
+                </SelectContent>
+              </Select>
             </div>
-            <div className="min-h-[124px]">
-            {ratesQuery.isLoading ? (
-              <LoadingCard />
-            ) : ratesQuery.data ? (
-              <div className="space-y-3">
-                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
-                  {Object.entries(ratesQuery.data.rates).map(([quote, rate]) => (
-                    <div
-                      key={quote}
-                      className="rounded-2xl border border-border/60 bg-card/70 p-4 backdrop-blur-md"
-                    >
-                      <p className="text-xs font-medium text-muted-foreground">
-                        {ratesQuery.data.base}/{quote}
-                      </p>
-                      <p className="mt-1 text-xl font-bold tabular-nums text-foreground">
-                        {formatNumber(rate, language, 4, 4)}
-                      </p>
-                    </div>
-                  ))}
-                </div>
-                <ProvenanceBar
-                  provider={ratesQuery.data.provider}
-                  timestamp={ratesQuery.data.quoteTimestamp}
-                  isStale={ratesQuery.data.isStale}
-                />
-              </div>
-            ) : (
-              <EmptyCard message={isPt ? "Cotações cambiais indisponíveis no momento." : "FX rates currently unavailable."} />
-            )}
+            <CountrySelector countries={geography.data?.countries ?? []} selected={selected} language={language} disabled={!geography.data} triggerRef={selector} onSelect={select} />
+            <div className="observatory-buttons">
+              <button type="button" onClick={() => setRotating(v => !v)} aria-pressed={rotating && !reducedMotion} aria-label={rotationLabel} title={reducedMotion ? isPt ? "Movimento reduzido ativado no dispositivo" : "Reduced motion enabled on this device" : rotationLabel}>{rotating && !reducedMotion ? <Pause size={17} /> : <Play size={17} />}</button>
+              <button type="button" onClick={() => globe.current?.zoom(0.85)} aria-label={isPt ? "Aproximar globo" : "Zoom in"} title={isPt ? "Aproximar globo" : "Zoom in"}><Plus size={17} /></button>
+              <button type="button" onClick={() => globe.current?.zoom(1.15)} aria-label={isPt ? "Afastar globo" : "Zoom out"} title={isPt ? "Afastar globo" : "Zoom out"}><Minus size={17} /></button>
+              <button type="button" onClick={restore} aria-label={isPt ? "Restaurar visão global" : "Restore global view"} title={isPt ? "Restaurar enquadramento e limpar seleção" : "Restore framing and clear selection"}><LocateFixed size={17} /></button>
+              <button type="button" onClick={location.locate} disabled={!geography.data || location.status === "locating"} aria-busy={location.status === "locating"} aria-pressed={location.status === "located"} aria-label={isPt ? "Minha localização" : "My location"} title={isPt ? "Usar minha localização com permissão do navegador" : "Use my location with browser permission"}><MapPin size={17} /></button>
             </div>
-          </section>
-
-          {/* Macro Indicators */}
-          <section className="space-y-3">
-            <div className="flex items-center justify-between">
-              <h2 className="flex items-center gap-2 text-lg font-semibold text-foreground">
-                <Globe2 className="h-4 w-4 text-primary" />
-                {t.overview.econSection}
-              </h2>
-              <Link href="/economics" className="text-xs font-medium text-primary hover:underline">
-                {t.nav.economics} →
-              </Link>
-            </div>
-            <div className="min-h-[264px]">
-            {econQuery.isLoading ? (
-              <LoadingCard />
-            ) : overviewIndicators.length > 0 ? (
-              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                {overviewIndicators.map((ind) => {
-                  const display = formatIndicatorDisplay(ind.value, ind.unit, ind.code, language);
-                  return (
-                    <div
-                      key={ind.code}
-                      className="rounded-2xl border border-border/60 bg-card/70 p-4 backdrop-blur-md"
-                    >
-                      <div className="flex items-center justify-between text-[11px] text-muted-foreground">
-                        <span className="font-semibold">{ind.country}</span>
-                        <span>{ind.referenceDate}</span>
-                      </div>
-                      <p className="mt-1 text-xs font-medium text-foreground line-clamp-1">
-                        {ind.names[language] ?? ind.names["en-US"] ?? ind.code}
-                      </p>
-                      <p className="mt-2 text-xl font-bold tabular-nums text-foreground">
-                        {display.formattedValue}{" "}
-                        {display.formattedUnit && (
-                          <span className="text-xs font-normal text-muted-foreground">{display.formattedUnit}</span>
-                        )}
-                      </p>
-                      <p className="mt-1 text-[11px] text-muted-foreground truncate">{ind.provider}</p>
-                    </div>
-                  );
-                })}
-              </div>
-            ) : (
-              <EmptyCard message={isPt ? "Indicadores macroeconômicos aguardando ingestão inicial." : "Macro indicators awaiting initial ingestion."} />
-            )}
-            </div>
-          </section>
-
-          {/* Commodities + Calendar */}
-          <div className="grid gap-6 lg:grid-cols-2">
-            <section className="space-y-3">
-              <div className="flex items-center justify-between">
-                <h2 className="flex items-center gap-2 text-lg font-semibold text-foreground">
-                  <Flame className="h-4 w-4 text-primary" />
-                  {t.overview.commoditiesSection}
-                </h2>
-                <Link href="/commodities" className="text-xs font-medium text-primary hover:underline">
-                  {t.nav.commodities} →
-                </Link>
-              </div>
-              <div className="min-h-[404px]">
-              {commoditiesQuery.isLoading ? (
-                <LoadingCard />
-              ) : overviewCommodities.length > 0 ? (
-                <div className="grid gap-3 sm:grid-cols-2">
-                  {overviewCommodities.map((c) => {
-                    const display = formatCommodityDisplay(c.value, c.unit, c.currency, language);
-                    return (
-                      <div
-                        key={c.code}
-                        className="rounded-2xl border border-border/60 bg-card/70 p-4 backdrop-blur-md"
-                      >
-                        <p className="text-[11px] font-medium text-muted-foreground">
-                          {localizeCategory(c.category, language)} · {localizePriceType(c.priceType, language)} (
-                          {localizeFrequency(c.frequency, language)})
-                        </p>
-                        <p className="mt-1 text-xs font-semibold text-foreground">
-                          {c.names[language] ?? c.names["en-US"] ?? c.code}
-                        </p>
-                        <p className="mt-2 text-lg font-bold tabular-nums text-foreground">
-                          {display.formattedValue}{" "}
-                          <span className="text-xs font-normal text-muted-foreground">{display.unitBadge}</span>
-                        </p>
-                        <p className="mt-1 text-[11px] text-muted-foreground">
-                          {c.referenceDate} · {c.provider}
-                        </p>
-                      </div>
-                    );
-                  })}
-                </div>
-              ) : (
-                <EmptyCard message={isPt ? "Séries oficiais de commodities aguardando ingestão." : "Commodity series awaiting ingestion."} />
-              )}
-              </div>
-            </section>
-
-            <section className="space-y-3">
-              <div className="flex items-center justify-between">
-                <h2 className="flex items-center gap-2 text-lg font-semibold text-foreground">
-                  <Calendar className="h-4 w-4 text-primary" />
-                  {t.overview.calendarSection}
-                </h2>
-                <Link href="/calendar" className="text-xs font-medium text-primary hover:underline">
-                  {t.nav.calendar} →
-                </Link>
-              </div>
-              <div className="min-h-[404px]">
-              {calendarQuery.isLoading ? (
-                <LoadingCard />
-              ) : calendarQuery.data && calendarQuery.data.items.length > 0 ? (
-                <div className="divide-y divide-border/50 rounded-2xl border border-border/60 bg-card/70 backdrop-blur-md">
-                  {calendarQuery.data.items.slice(0, 6).map((ev) => (
-                    <div key={ev.id} className="flex items-start justify-between gap-3 p-3.5 text-xs">
-                      <div>
-                        <p className="font-semibold text-foreground">{ev.title}</p>
-                        <p className="mt-0.5 text-[11px] text-muted-foreground">
-                          {ev.country} · {localizeCategory(ev.category, language)} · {ev.sourceName}
-                        </p>
-                      </div>
-                      <span className="shrink-0 rounded-md bg-background/70 px-2 py-1 font-mono text-[11px] text-muted-foreground">
-                        {new Date(ev.scheduledAtUtc).toLocaleDateString(isPt ? "pt-BR" : "en-US")}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <EmptyCard message={t.calendar.noEvents} />
-              )}
-              </div>
-            </section>
+            {location.message && <p role="status" className="observatory-location-status">{location.message}</p>}
           </div>
-        </>
-      )}
+          <IndicatorLegend snapshot={data} language={language} error={snapshot.isError} activeBand={activeBand} onBandChange={setActiveBand} />
+        </div>
+        <div className="observatory-visual">
+          {geography.data ? <Suspense fallback={<div className="observatory-loading"><LoadingCard label={isPt ? "Preparando o globo…" : "Preparing the globe…"} /></div>}><GlobeStage active={view === "globe"} onReady={scenePresented} ref={globe} geography={geography.data} snapshot={data} language={language} selected={closing ? undefined : selected} location={locationPoint} rotating={rotating} showCentres={tab === "markets" && !!selected} reducedMotion={reducedMotion} activeBand={activeBand} onSelect={select} leaderRef={leader} panelRef={panel} /></Suspense>
+            : <div className="observatory-loading">{geography.isError ? <ErrorCard message={isPt ? "Geografia indisponível no momento." : "Geography currently unavailable."} onRetry={() => void geography.refetch()} /> : enabled ? <LoadingCard /> : <p role="status">{isPt ? "Observatório indisponível neste ambiente. Os demais módulos continuam acessíveis pela navegação." : "Observatory unavailable in this environment. Other modules remain accessible through navigation."}</p>}</div>}
+        </div>
+        <svg className="observatory-leader" aria-hidden="true"><path ref={leader} /><circle r="2.5" /><circle r="2.5" /></svg>
+        {view === "globe" && country && <Suspense fallback={null}><CountryPanel country={country} language={language} tab={tab} closing={closing} panelRef={panel} onTab={setTab} onClose={close} /></Suspense>}
+      </div>
+      {view === "analysis" && <div role="tabpanel" id="observatory-view-panel-analysis" aria-labelledby="observatory-view-analysis" className="observatory-world-analysis"><Suspense fallback={<LoadingCard />}><WorldAnalysis language={language} selected={selected} onSelect={iso3 => { setTab("overview"); select(iso3); setView("globe"); }} /></Suspense></div>}
+      <div ref={ticker} className="observatory-ticker"><Suspense fallback={null}><Ticker fitContent ready={sceneReady} /></Suspense></div>
     </div>
   );
 }

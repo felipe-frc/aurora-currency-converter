@@ -117,7 +117,7 @@ describe("Portal components and pages", () => {
       </PortalLayout>
     );
 
-    expect(screen.getByText("Panorama Financeiro")).toBeInTheDocument();
+    expect(screen.getByText("Observatório financeiro global")).toBeInTheDocument();
     expect(screen.getByText("Câmbio e Conversão Monetária")).toBeInTheDocument();
     expect(screen.getByText("Economia e Indicadores Macroeconômicos")).toBeInTheDocument();
     expect(screen.getByText("Commodities e Índices de Referência")).toBeInTheDocument();
