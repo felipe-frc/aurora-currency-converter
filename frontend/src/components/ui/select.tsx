@@ -8,12 +8,12 @@ const SelectValue = SelectPrimitive.Value;
 
 const SelectTrigger = React.forwardRef<
   React.ElementRef<typeof SelectPrimitive.Trigger>,
-  React.ComponentPropsWithoutRef<typeof SelectPrimitive.Trigger>
->(({ className, children, ...props }, ref) => (
+  React.ComponentPropsWithoutRef<typeof SelectPrimitive.Trigger> & { unstyled?: boolean }
+>(({ className, children, unstyled = false, ...props }, ref) => (
   <SelectPrimitive.Trigger
     ref={ref}
     className={cn(
-      "flex h-11 w-full items-center justify-between rounded-md border border-white/20 px-3 py-2 text-sm text-white outline-none focus:ring-2 focus:ring-cyan-400",
+      !unstyled && "flex h-11 w-full items-center justify-between rounded-md border border-white/20 px-3 py-2 text-sm text-white outline-none focus:ring-2 focus:ring-cyan-400",
       className
     )}
     {...props}

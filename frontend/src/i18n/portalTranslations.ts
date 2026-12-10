@@ -17,7 +17,7 @@ export const portalTranslations = {
       calculators: "Calculadoras",
       favorites: "Favoritos",
     },
-    searchPlaceholder: "Buscar ativo, moeda, indicador ou código canônico...",
+    searchPlaceholder: "Buscar ativo, moeda ou indicador",
     searchEmpty: "Nenhum ativo encontrado para esta busca.",
     backendOfflineTitle: "Backend analítico não conectado neste ambiente",
     backendOfflineBody:
@@ -109,7 +109,7 @@ export const portalTranslations = {
       calculators: "Calculators",
       favorites: "Favorites",
     },
-    searchPlaceholder: "Search asset, currency, indicator, or canonical ID...",
+    searchPlaceholder: "Search for an asset, currency or indicator",
     searchEmpty: "No matching assets found.",
     backendOfflineTitle: "Analytical backend not connected in this environment",
     backendOfflineBody:

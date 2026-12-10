@@ -8,14 +8,14 @@ import {
   Coins,
   Flame,
   Globe2,
-  LayoutDashboard,
-  Menu,
+  LayoutGrid,
   Search,
   ShieldCheck,
   Star,
   TrendingUp,
-  X,
 } from "lucide-react";
+import { LanguageToggle } from "@/components/language/LanguageToggle";
+import { ThemeToggle } from "@/components/theme/ThemeToggle";
 import { useLanguage } from "@/contexts/useLanguage";
 import { getPortalCopy } from "@/i18n/portalTranslations";
 import { isPlatformBackendConfigured, platformApi } from "@/services/platformApi";
@@ -26,13 +26,12 @@ export function PortalLayout({ children }: { children: ReactNode }) {
   const [location, navigate] = useLocation();
   const { language } = useLanguage();
   const t = getPortalCopy(language);
-  const [mobileOpen, setMobileOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [searchResults, setSearchResults] = useState<SearchableAsset[]>([]);
   const [searchOpen, setSearchOpen] = useState(false);
 
   const navItems = [
-    { href: "/", label: t.nav.overview, icon: LayoutDashboard },
+    { href: "/", label: t.nav.overview, icon: LayoutGrid },
     { href: "/fx", label: t.nav.fx, icon: ArrowLeftRight },
     { href: "/economics", label: t.nav.economics, icon: Globe2 },
     { href: "/commodities", label: t.nav.commodities, icon: Flame },
@@ -42,8 +41,6 @@ export function PortalLayout({ children }: { children: ReactNode }) {
     { href: "/markets/global-equities", label: t.nav.globalEquities, icon: BarChart3 },
     { href: "/markets/indices", label: t.nav.indices, icon: BarChart3 },
     { href: "/markets/crypto", label: t.nav.crypto, icon: Coins },
-    { href: "/favorites", label: t.nav.favorites, icon: Star },
-    { href: "/sources", label: language === "pt-BR" ? "Fontes" : "Sources", icon: ShieldCheck },
   ];
 
   useEffect(() => {
@@ -88,29 +85,25 @@ export function PortalLayout({ children }: { children: ReactNode }) {
   };
 
   return (
-    <div className="min-h-screen bg-background text-foreground">
-      <header className="sticky top-0 z-40 border-b border-border/60 bg-background/80 backdrop-blur-xl">
-        <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-3 pr-28 sm:pr-32">
-          <div className="flex items-center gap-3">
-            <button
-              type="button"
-              onClick={() => setMobileOpen((v) => !v)}
-              aria-label="Toggle navigation menu"
-              className="rounded-lg border border-border/60 p-2 text-muted-foreground hover:bg-accent lg:hidden"
-            >
-              {mobileOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
-            </button>
-            <Link href="/" className="flex items-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-lg">
-              <span className="text-lg font-bold tracking-tight bg-gradient-to-r from-indigo-400 via-cyan-400 to-emerald-400 bg-clip-text text-transparent">
-                Aurora FX
-              </span>
-              <span className="hidden rounded-full border border-border/60 bg-card/70 px-2 py-0.5 text-[11px] font-medium text-muted-foreground sm:inline">
-                {t.brandSubtitle}
-              </span>
+    <div className="portal-shell">
+      <a href="#main-content" className="skip-link">{language === "pt-BR" ? "Pular para o conteúdo" : "Skip to content"}</a>
+      <header className="portal-header">
+        <div className="portal-container portal-topbar">
+          <div className="portal-brand">
+            <Link href="/" className="portal-logo" aria-label="Aurora FX">
+              Aurora <span>FX</span>
             </Link>
+            <span className="portal-brand-subtitle">{t.brandSubtitle}</span>
           </div>
 
-          <div className="relative flex-1 max-w-md">
+          <div className="portal-search" onBlur={(event) => {
+            if (!event.currentTarget.contains(event.relatedTarget)) setSearchOpen(false);
+          }} onKeyDown={(event) => {
+            if (event.key === "Escape") {
+              event.currentTarget.querySelector("input")?.focus();
+              setSearchOpen(false);
+            }
+          }}>
             <div className="relative flex items-center">
               <Search className="pointer-events-none absolute left-3 h-4 w-4 text-muted-foreground" />
               <input
@@ -123,16 +116,18 @@ export function PortalLayout({ children }: { children: ReactNode }) {
                   setSearchOpen(true);
                 }}
                 onFocus={() => setSearchOpen(true)}
-                onBlur={() => window.setTimeout(() => setSearchOpen(false), 180)}
                 placeholder={t.searchPlaceholder}
                 aria-label={t.searchPlaceholder}
-                className="w-full rounded-xl border border-border/60 bg-card/70 py-1.5 pl-9 pr-3 text-xs sm:text-sm text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30"
+                className="portal-search-input"
+                aria-controls={searchOpen && searchQuery.trim() ? "portal-search-results" : undefined}
               />
             </div>
 
             {searchOpen && searchQuery.trim().length > 0 && (
               <div
-                role="listbox"
+                id="portal-search-results"
+                role="region"
+                aria-label={language === "pt-BR" ? "Resultados da pesquisa" : "Search results"}
                 className="absolute left-0 right-0 top-full z-50 mt-1 max-h-72 overflow-y-auto rounded-xl border border-border bg-popover p-1.5 shadow-xl"
               >
                 {searchResults.length === 0 ? (
@@ -154,14 +149,14 @@ export function PortalLayout({ children }: { children: ReactNode }) {
                         <p className="font-semibold text-foreground">
                           {asset.symbol} · {asset.names[language] ?? asset.names["en-US"] ?? asset.symbol}
                         </p>
-                        <p className="text-[11px] text-muted-foreground">
+                        <p className="text-xs text-muted-foreground">
                           {asset.canonicalId} · {asset.provider}
                         </p>
                       </div>
                       <span
-                        className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${asset.isAvailable
-                            ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
-                            : "bg-amber-500/15 text-amber-600 dark:text-amber-400"
+                        className={`rounded-full px-2 py-0.5 text-xs font-medium ${asset.isAvailable
+                            ? "bg-emerald-500/15 text-emerald-800 dark:text-emerald-300"
+                            : "bg-amber-500/15 text-amber-800 dark:text-amber-300"
                           }`}
                       >
                         {localizeAssetClass(asset.assetClass, language)}
@@ -172,13 +167,20 @@ export function PortalLayout({ children }: { children: ReactNode }) {
               </div>
             )}
           </div>
+          <div className="portal-utilities">
+            <Link href="/favorites" className="portal-utility" aria-label={t.nav.favorites}>
+              <Star size={18} className="portal-favorites-icon" aria-hidden="true" /><span className="utility-label">{t.nav.favorites}</span>
+            </Link>
+            <Link href="/sources" className="portal-utility" aria-label={language === "pt-BR" ? "Fontes" : "Sources"}>
+              <ShieldCheck size={18} aria-hidden="true" /><span className="utility-label">{language === "pt-BR" ? "Fontes" : "Sources"}</span>
+            </Link>
+            <LanguageToggle />
+            <ThemeToggle />
+          </div>
         </div>
 
-        <nav
-          aria-label="Portal Navigation"
-          className={`${mobileOpen ? "block" : "hidden"} border-t border-border/40 lg:block lg:pr-24`}
-        >
-          <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-1 px-4 py-2 lg:flex-nowrap lg:overflow-x-auto">
+        <nav aria-label={language === "pt-BR" ? "Navegação do portal" : "Portal navigation"} className="portal-nav">
+          <div className="portal-container portal-nav-items">
             {navItems.map((item) => {
               const Icon = item.icon;
               const isActive =
@@ -189,13 +191,10 @@ export function PortalLayout({ children }: { children: ReactNode }) {
                 <Link
                   key={item.href}
                   href={item.href}
-                  onClick={() => setMobileOpen(false)}
-                  className={`inline-flex shrink-0 whitespace-nowrap items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${isActive
-                      ? "bg-primary/15 text-primary border border-primary/30"
-                      : "text-muted-foreground hover:bg-accent hover:text-foreground"
-                    }`}
+                  aria-current={isActive ? "page" : undefined}
+                  className={`portal-nav-link${isActive ? " is-active" : ""}`}
                 >
-                  <Icon className="h-3.5 w-3.5" />
+                  <Icon size={16} aria-hidden="true" />
                   <span>{item.label}</span>
                 </Link>
               );
@@ -204,21 +203,21 @@ export function PortalLayout({ children }: { children: ReactNode }) {
         </nav>
       </header>
 
-      <main className="mx-auto min-h-[calc(100vh-14rem)] max-w-7xl px-4 py-6">{children}</main>
+      <main id="main-content" className={location === "/" ? "observatory-main" : "portal-container portal-main"}>{children}</main>
 
-      <footer className="mt-12 border-t border-border/50 bg-card/40 py-6 text-center text-xs text-muted-foreground">
-        <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-2 px-4 sm:flex-row">
+      {location !== "/" && <footer className="portal-footer">
+        <div className="portal-container portal-footer-content">
           <p>
-            © 2026 Aurora FX ·{" "}
+            © {new Date().getFullYear()} Aurora FX ·{" "}
             {language === "pt-BR"
               ? "Portal público de inteligência financeira — dados oficiais com proveniência verificável."
               : "Public financial intelligence portal — verifiable official data with provenance."}
           </p>
-          <Link href="/sources" className="font-medium text-primary hover:underline">
-            {language === "pt-BR" ? "Fontes, Licenças & Metodologia →" : "Sources, Licenses & Methodology →"}
+          <Link href="/sources" className="portal-section-link">
+            {language === "pt-BR" ? "Fontes, licenças & metodologia" : "Sources, licenses & methodology"}
           </Link>
         </div>
-      </footer>
+      </footer>}
     </div>
   );
 }

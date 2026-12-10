@@ -128,7 +128,7 @@ describe("Portal components and pages", () => {
     expect(screen.getByText("Fontes de Dados, Licenças e Metodologia")).toBeInTheDocument();
   });
 
-  it("handles PortalLayout mobile toggle, search input, and FavoritesPage items", async () => {
+  it("handles PortalLayout navigation, search input, and FavoritesPage items", async () => {
     const user = userEvent.setup();
     window.localStorage.setItem(
       "aurora_portal_favorites_v1",
@@ -151,8 +151,7 @@ describe("Portal components and pages", () => {
       "/favorites"
     );
 
-    const menuBtn = screen.getByRole("button", { name: "Toggle navigation menu" });
-    await user.click(menuBtn);
+    expect(screen.getByRole("navigation", { name: "Navegação do portal" })).toBeInTheDocument();
 
     const searchInput = screen.getByRole("searchbox");
     await user.type(searchInput, "USD");

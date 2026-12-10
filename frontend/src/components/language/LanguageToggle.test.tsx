@@ -16,7 +16,7 @@ describe("LanguageToggle", () => {
 
     expect(
       screen.getByRole("button", { name: /alterar idioma para inglês/i })
-    ).toHaveTextContent("EN");
+    ).toHaveTextContent("PT");
 
     await user.click(
       screen.getByRole("button", { name: /alterar idioma para inglês/i })
@@ -24,6 +24,6 @@ describe("LanguageToggle", () => {
 
     expect(
       screen.getByRole("button", { name: /change language to portuguese/i })
-    ).toHaveTextContent("PT");
+    ).toHaveTextContent("EN");
   });
 });

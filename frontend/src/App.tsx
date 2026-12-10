@@ -2,10 +2,8 @@ import { Suspense, lazy } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Route, Switch } from "wouter";
 import ErrorBoundary from "@/components/ErrorBoundary";
-import { LanguageToggle } from "@/components/language/LanguageToggle";
 import { PortalLayout } from "@/components/layout/PortalLayout";
 import { LoadingCard } from "@/components/portal/StateCards";
-import { ThemeToggle } from "@/components/theme/ThemeToggle";
 import { Sonner } from "@/components/ui/sonner";
 import { LanguageProvider } from "@/contexts/LanguageContext";
 import { ThemeProvider } from "@/contexts/ThemeContext";
@@ -71,8 +69,6 @@ function App() {
         <ThemeProvider defaultTheme="dark">
           <LanguageProvider defaultLanguage="pt-BR">
             <Sonner />
-            <ThemeToggle />
-            <LanguageToggle />
             <Router />
           </LanguageProvider>
         </ThemeProvider>
