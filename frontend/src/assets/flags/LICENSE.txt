@@ -1,0 +1,14 @@
+Original-proportion country flags from hampusborgos/country-flags.
+Upstream: https://github.com/hampusborgos/country-flags
+Pinned revision: c09927e63705529bbf59ca6684cd9b23225dddad
+Source: https://github.com/hampusborgos/country-flags/tree/c09927e63705529bbf59ca6684cd9b23225dddad/svg
+
+The upstream README states that these national/territorial flag designs, sourced
+from Wikimedia Commons and legislative specifications, are in the public domain.
+Flag use may remain subject to non-copyright restrictions in each jurisdiction.
+Only SVGs consumed by Aurora's existing country catalogue are included.
+
+No official Antarctic flag is assigned (AQ). The World Bank Channel Islands
+entry (JG) combines territories without one common official flag. Entries without
+an ISO alpha-2 code and unknown codes also use the neutral text fallback.
+Kosovo uses XK, the upstream catalogue's documented user-assigned code.

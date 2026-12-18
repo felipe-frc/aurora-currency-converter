@@ -23,6 +23,7 @@ public enum DataGranularity
     Monthly,
     Quarterly,
     Historical,
+    Annual,
 }
 
 public enum ValidityState

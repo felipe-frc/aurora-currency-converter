@@ -1,0 +1,7 @@
+User-agent: *
+Allow: /
+Disallow: /404
+Disallow: /favorites
+
+# Update Sitemap URL with the canonical production domain when published.
+Sitemap: /sitemap.xml

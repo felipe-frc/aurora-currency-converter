@@ -4,7 +4,9 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Router } from "wouter";
 import { memoryLocation } from "wouter/memory-location";
+import { PortalLayout } from "@/components/layout/PortalLayout";
 import { LanguageProvider } from "@/contexts/LanguageContext";
+import { ConsentProvider } from "@/contexts/ConsentContext";
 import { ThemeProvider } from "@/contexts/ThemeContext";
 import * as platformApiModule from "@/services/platformApi";
 import CalculatorsPage from "@/pages/CalculatorsPage";
@@ -13,9 +15,18 @@ import CommoditiesPage from "@/pages/CommoditiesPage";
 import EconomicsPage from "@/pages/EconomicsPage";
 import FavoritesPage from "@/pages/FavoritesPage";
 import FxStudioPage from "@/pages/FxStudioPage";
+import * as exchange from "@/services/exchangeService";
 import MarketsPage from "@/pages/MarketsPage";
 import OverviewPage from "@/pages/OverviewPage";
 import SourcesPage from "@/pages/SourcesPage";
+import { geography, snapshot } from "@/test/observatoryFixtures";
+vi.mock("@/components/observatory/GlobeStage", async () => {
+  const { useEffect } = await import("react");
+  return { GlobeStage: ({ onReady }: { onReady?: () => void }) => {
+    useEffect(() => { onReady?.(); }, [onReady]);
+    return <div>Interactive globe</div>;
+  } };
+});
 
 function wrap(ui: React.ReactNode, path = "/", lang: "pt-BR" | "en-US" = "pt-BR") {
   window.localStorage.clear();
@@ -25,7 +36,9 @@ function wrap(ui: React.ReactNode, path = "/", lang: "pt-BR" | "en-US" = "pt-BR"
     <QueryClientProvider client={client}>
       <ThemeProvider defaultTheme="dark">
         <LanguageProvider defaultLanguage={lang}>
-          <Router hook={hook}>{ui}</Router>
+          <ConsentProvider>
+            <Router hook={hook}>{ui}</Router>
+          </ConsentProvider>
         </LanguageProvider>
       </ThemeProvider>
     </QueryClientProvider>
@@ -35,6 +48,10 @@ function wrap(ui: React.ReactNode, path = "/", lang: "pt-BR" | "en-US" = "pt-BR"
 describe("Portal interactive backend-connected flows", () => {
   beforeEach(() => {
     vi.spyOn(platformApiModule, "isPlatformBackendConfigured").mockReturnValue(true);
+    vi.spyOn(exchange, "isPlatformApiConfigured").mockReturnValue(true);
+    vi.spyOn(exchange, "requestPlatformConversion").mockResolvedValue({ convertedAmount: 20, rate: .2, quoteTimestamp: "2026-10-01T12:00:00Z", provider: "ECB/Frankfurter", isStale: false });
+    vi.spyOn(platformApiModule.platformApi, "getObservatoryGeography").mockResolvedValue(geography);
+    vi.spyOn(platformApiModule.platformApi, "getObservatorySnapshot").mockResolvedValue(snapshot);
     vi.spyOn(platformApiModule.platformApi, "getLatestRates").mockResolvedValue({
       base: "USD",
       quoteTimestamp: "2026-10-01T12:00:00Z",
@@ -269,14 +286,39 @@ describe("Portal interactive backend-connected flows", () => {
     window.localStorage.clear();
   });
 
+  it("keeps global search results reachable by keyboard, closes on Escape and follows the real destination", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(platformApiModule.platformApi, "searchAssets").mockResolvedValue([{
+      canonicalId: "ECON:BR:BR_SELIC_TARGET", assetClass: "EconomicIndicator", market: "BR",
+      symbol: "SELIC", names: { "pt-BR": "Taxa Selic Meta" }, provider: "BCB/SGS", isAvailable: true,
+    }]);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const location = memoryLocation({ path: "/", record: true });
+    render(<QueryClientProvider client={client}><ThemeProvider><LanguageProvider><Router hook={location.hook}><PortalLayout>Conteúdo</PortalLayout></Router></LanguageProvider></ThemeProvider></QueryClientProvider>);
+    const trigger = screen.getByRole("button", { name: "Busca global" });
+    await user.click(trigger);
+    const search = screen.getByRole("searchbox");
+    await user.type(search, "Selic");
+    const result = await screen.findByRole("button", { name: /SELIC · Taxa Selic Meta/ });
+    await user.tab();
+    expect(result).toHaveFocus();
+    await user.keyboard("{Escape}");
+    expect(trigger).toHaveFocus();
+    expect(screen.queryByRole("region", { name: "Resultados da pesquisa" })).not.toBeInTheDocument();
+    await user.click(trigger);
+    await user.type(screen.getByRole("searchbox"), "Selic");
+    await screen.findByRole("button", { name: /SELIC · Taxa Selic Meta/ });
+    await user.tab();
+    await user.keyboard("{Enter}");
+    expect(location.history).toEqual(["/", "/economics"]);
+  });
+
   it("loads Overview, Economics, Commodities, Calendar, FxStudio, Markets, and Favorites with real contracts", async () => {
     const user = userEvent.setup();
 
     const r1 = wrap(<OverviewPage />);
-    expect(await screen.findByText("USD/BRL")).toBeInTheDocument();
-    expect(await screen.findByText("Taxa Selic Meta")).toBeInTheDocument();
-    expect(await screen.findByText("IC-Br Total")).toBeInTheDocument();
-    expect(await screen.findByText("IPCA Mensal")).toBeInTheDocument();
+    expect(await screen.findByText("Observatório financeiro global")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByLabelText("Indicador econômico")).toBeEnabled());
     r1.unmount();
 
     const r2 = wrap(<EconomicsPage />);

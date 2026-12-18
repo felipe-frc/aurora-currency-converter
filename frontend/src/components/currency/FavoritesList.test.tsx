@@ -54,7 +54,7 @@ describe("FavoritesList", () => {
       screen.getByRole("heading", { name: "Favoritos (2/20)" })
     ).toBeInTheDocument();
 
-    await user.click(screen.getByTitle("Usar BRL Para USD"));
+    await user.click(screen.getByRole("button", { name: "Usar BRL Para USD" }));
     expect(onApplyFavorite).toHaveBeenCalledWith({ from: "BRL", to: "USD" });
 
     await user.click(

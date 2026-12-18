@@ -3,12 +3,13 @@ using System.Globalization;
 using System.Net;
 using System.Text.Json;
 using Aurora.Application.Abstractions;
+using Aurora.Application.Observatory;
 using Aurora.Domain.Assets;
 using Aurora.Domain.MarketData;
 
 namespace Aurora.Infrastructure.Providers;
 
-public sealed class WorldBankEconomicIndicatorProvider : IEconomicIndicatorProvider
+public sealed class WorldBankEconomicIndicatorProvider : IEconomicIndicatorProvider, IGlobalEconomicProvider
 {
     private const string AttributionText = "Source: World Bank Open Data (CC BY 4.0)";
     private const string ProviderDisplayName = "WorldBank";
@@ -171,4 +172,52 @@ public sealed class WorldBankEconomicIndicatorProvider : IEconomicIndicatorProvi
             throw new ExternalProviderException(ProviderDisplayName, ExternalProviderErrorCode.UpstreamUnavailable, "World Bank API could not be reached.", null, ex);
         }
     }
+    public async Task<IReadOnlyList<EconomicIndicatorObservation>> FetchGlobalObservationsAsync(
+        ObservatoryIndicator indicator, DateOnly from, DateOnly to, CancellationToken cancellationToken)
+    {
+        if (indicator.ProviderSlug != ProviderSlug || !ObservatoryCatalog.Metadata.GetProperty("indicators").EnumerateArray()
+            .Any(m => m.GetProperty("code").GetString() == indicator.SourceCode && m.GetProperty("license").GetString() == "CC BY-4.0"))
+            throw new ExternalProviderException(ProviderDisplayName, ExternalProviderErrorCode.UnsupportedSymbol, "Unvalidated World Bank observatory series.");
+        var countries = ObservatoryCatalog.Countries.Where(c => c.WorldBank).ToDictionary(c => c.Iso3);
+        var rows = new List<EconomicIndicatorObservation>();
+        var mostRecent = indicator.Id == "gdp" ? 12 : 1;
+        var pages = 1;
+        var watch = Stopwatch.StartNew();
+        try
+        {
+            for (var page = 1; page <= pages; page++)
+            {
+                using var response = await _httpClient.GetAsync($"country/all/indicator/{indicator.SourceCode}?format=json&source=2&mrnev={mostRecent}&per_page=5000&page={page}", cancellationToken);
+                if (!response.IsSuccessStatusCode) throw new ExternalProviderException(ProviderDisplayName, response.StatusCode == HttpStatusCode.TooManyRequests ? ExternalProviderErrorCode.RateLimited : ExternalProviderErrorCode.UpstreamUnavailable, $"World Bank global HTTP {(int)response.StatusCode}.", (int)response.StatusCode);
+                await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
+                using var document = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
+                var root = document.RootElement;
+                if (root.ValueKind != JsonValueKind.Array || root.GetArrayLength() != 2 || root[1].ValueKind != JsonValueKind.Array)
+                    throw new JsonException("World Bank returned an invalid global response.");
+                pages = root[0].GetProperty("pages").GetInt32();
+                if (pages is < 1 or > 20) throw new JsonException("Unexpected World Bank pagination.");
+                foreach (var item in root[1].EnumerateArray())
+                {
+                    if (!item.TryGetProperty("countryiso3code", out var iso) || !countries.TryGetValue(iso.GetString() ?? "", out var country)
+                        || !item.TryGetProperty("value", out var raw) || raw.ValueKind != JsonValueKind.Number || !raw.TryGetDecimal(out var value)
+                        || !int.TryParse(item.GetProperty("date").GetString(), out var year) || year is < 1960 or > 2100) continue;
+                    var date = new DateOnly(year, 12, 31);
+                    if (date > to) continue;
+                    var rawStatus = item.TryGetProperty("obs_status", out var status) ? status.GetString() : null;
+                    rows.Add(new(indicator.Code(country.Iso3), indicator.SourceCode, country.Iso2,
+                        indicator.NamePt, indicator.NameEn, indicator.Unit, DataGranularity.Annual, "UTC",
+                        decimal.Round(value, 8, MidpointRounding.ToEven), date, DateTimeOffset.UtcNow, ProviderDisplayName, AttributionText)
+                        { ObservationStatus = rawStatus });
+                }
+            }
+            _telemetry.RecordProviderCall(ProviderSlug, "global_ok", watch.Elapsed.TotalMilliseconds);
+            return rows;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or JsonException || ex is OperationCanceledException && !cancellationToken.IsCancellationRequested)
+        {
+            _telemetry.RecordProviderCall(ProviderSlug, "global_error", watch.Elapsed.TotalMilliseconds);
+            throw new ExternalProviderException(ProviderDisplayName, ExternalProviderErrorCode.UpstreamUnavailable, "World Bank global batch unavailable.", null, ex);
+        }
+    }
+
 }

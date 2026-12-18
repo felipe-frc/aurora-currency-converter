@@ -42,74 +42,61 @@ public sealed class CommodityService
 
     public async Task<IReadOnlyList<CommodityObservation>> GetLatestCommoditiesAsync(CancellationToken cancellationToken)
     {
-        var result = await _cache.GetOrCreateAsync(
+        return await _cache.GetOrCreateAsync(
             "commodities:latest",
             LatestCacheTtl,
             async ct =>
             {
                 var persisted = await _store.GetLatestCommoditiesAsync(ct);
-                var freshnessCutoff = DateTimeOffset.UtcNow.Subtract(LatestCacheTtl);
-                var freshCodes = persisted
-                    .Where(o => o.IngestedAtUtc >= freshnessCutoff)
-                    .Select(o => o.CommodityCode)
-                    .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-                var expectedCodes = _providers
-                    .Where(p => p.IsEnabled)
-                    .SelectMany(p => p.SupportedSeries)
-                    .Select(s => s.CommodityCode)
-                    .ToHashSet(StringComparer.OrdinalIgnoreCase);
-
-                if (expectedCodes.Count > 0 && !expectedCodes.IsSubsetOf(freshCodes))
+                // Serve persisted PostgreSQL observations immediately without blocking user requests
+                // on upstream XLSX/EIA downloads; scheduled ingestion refreshes in the background.
+                if (persisted.Count > 0)
                 {
-                    var today = DateOnly.FromDateTime(DateTime.UtcNow);
-                    var from = today.AddMonths(-18);
-                    var fetched = new List<CommodityObservation>();
+                    return persisted;
+                }
 
-                    foreach (var provider in _providers.Where(p => p.IsEnabled))
+                var today = DateOnly.FromDateTime(DateTime.UtcNow);
+                var from = today.AddMonths(-18);
+                var fetched = new List<CommodityObservation>();
+
+                using var coldCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                coldCts.CancelAfter(TimeSpan.FromSeconds(10));
+
+                foreach (var provider in _providers.Where(p => p.IsEnabled))
+                {
+                    foreach (var series in provider.SupportedSeries)
                     {
-                        foreach (var series in provider.SupportedSeries)
+                        if (coldCts.IsCancellationRequested)
                         {
-                            if (freshCodes.Contains(series.CommodityCode))
-                            {
-                                continue;
-                            }
+                            break;
+                        }
 
-                            try
-                            {
-                                var obs = await provider.FetchObservationsAsync(series.CommodityCode, from, today, ct);
-                                fetched.AddRange(obs);
-                            }
-                            catch (ExternalProviderException)
-                            {
-                                // Degrade gracefully per series without inventing data
-                            }
+                        try
+                        {
+                            var obs = await provider.FetchObservationsAsync(series.CommodityCode, from, today, coldCts.Token);
+                            fetched.AddRange(obs);
+                        }
+                        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                        {
+                            throw;
+                        }
+                        catch (Exception)
+                        {
+                            // Degrade gracefully per series without inventing data
                         }
                     }
+                }
 
-                    if (fetched.Count > 0)
-                    {
-                        await _store.UpsertCommodityObservationsAsync(fetched, ct);
-                        persisted = await _store.GetLatestCommoditiesAsync(ct);
-                    }
+                if (fetched.Count > 0)
+                {
+                    await _store.UpsertCommodityObservationsAsync(fetched, ct);
+                    persisted = await _store.GetLatestCommoditiesAsync(ct);
                 }
 
                 return persisted;
             },
             cancellationToken);
-
-        var expected = _providers
-            .Where(p => p.IsEnabled)
-            .SelectMany(p => p.SupportedSeries)
-            .Select(s => s.CommodityCode)
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var present = result.Select(r => r.CommodityCode).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        if (expected.Count > 0 && !expected.IsSubsetOf(present))
-        {
-            await _cache.RemoveAsync("commodities:latest", cancellationToken);
-        }
-
-        return result;
     }
 
     public async Task<CommodityHistoryPage> GetCommodityHistoryAsync(

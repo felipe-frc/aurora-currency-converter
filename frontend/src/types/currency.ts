@@ -15,6 +15,9 @@ export type ConversionResult = {
   amount: number;
   result: number;
   rate: number;
+  exactResult?: string;
+  exactRate?: string;
+  roundingPolicy?: string;
   timestamp: string;
   quoteTimestamp?: string;
   provider?: string;
@@ -33,6 +36,7 @@ export type PlatformConversionRequest = {
 };
 
 export type PlatformConversionResponse = {
+  roundingPolicy?: string;
   from: string;
   to: string;
   amount: string | number;

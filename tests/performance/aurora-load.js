@@ -37,6 +37,7 @@ const latencyCalculators = new Trend("aurora_latency_calculators", true);
 const latencyHistory = new Trend("aurora_latency_history", true);
 const latencyCatalog = new Trend("aurora_latency_catalog", true);
 const latencyProviders = new Trend("aurora_latency_providers", true);
+const latencyObservatory = new Trend("aurora_latency_observatory", true);
 const latencySearch = new Trend("aurora_latency_search", true);
 
 const expected429Count = new Counter("aurora_http_429_expected");
@@ -51,6 +52,11 @@ const JSON_HEADERS = {
 };
 
 function buildScenarios() {
+  if (SCENARIO === "observatory" || SCENARIO === "observatory_cold") {
+    return { observatory: SCENARIO === "observatory_cold"
+      ? { executor: "shared-iterations", vus: 1, iterations: 16, maxDuration: "60s", exec: "observatoryWorkload" }
+      : { executor: "ramping-vus", startVUs: 1, stages: [{ duration: "10s", target: 10 }, { duration: "15s", target: 25 }, { duration: "10s", target: 50 }, { duration: "5s", target: 75 }, { duration: "10s", target: 1 }], exec: "observatoryWorkload" } };
+  }
   if (SCENARIO === "smoke") {
     return {
       smoke: {
@@ -128,7 +134,7 @@ export const options = {
         aurora_http_429_expected: ["count>0"],
         aurora_http_429_unexpected: ["count==0"],
       }
-    : {
+    : SCENARIO.startsWith("observatory") ? { aurora_latency_observatory: ["p(95)<500"], aurora_unexpected_error_rate: ["rate==0"], aurora_http_429_unexpected: ["count==0"], aurora_http_5xx: ["count==0"] } : {
         aurora_unexpected_error_rate: ["rate<0.01"],
         aurora_http_5xx: ["count==0"],
         aurora_http_429_unexpected: ["count==0"],
@@ -191,7 +197,7 @@ function recordResponse(res, trendMetric, semanticCheckFn, tag) {
 // Warm up local Redis cache from already-persisted PostgreSQL data BEFORE load starts
 // so ZERO external provider calls are triggered during high-concurrency stages.
 export function setup() {
-  if (SCENARIO === "ratelimit" || SCENARIO === "cold_warm") {
+  if (SCENARIO === "ratelimit" || SCENARIO === "cold_warm" || SCENARIO.startsWith("observatory")) {
     return { warmed: false };
   }
 
@@ -388,4 +394,18 @@ export function mixedWorkload() {
   });
 
   sleep(0.25);
+}
+
+// Read-only observatory workload. Run capacity tests in an isolated test stack;
+// the normal local stack keeps its original shared-IP rate limit.
+export function observatoryWorkload() {
+  const base = nextBaseUrl();
+  const layers = ["gdp", "gdpPerCapita", "growth", "inflation", "policyRate", "unemployment", "fdiIn", "reserves"];
+  const layer = layers[(__ITER + __VU) % layers.length];
+  const snapshot = http.get(`${base}/api/v1/observatory/snapshot?indicator=${layer}`, { tags: { name: "observatory_snapshot" } });
+  recordResponse(snapshot, latencyObservatory, b => b.indicator?.id === layer && b.coverage > 0 && Object.values(b.values).every(v => typeof v.value === "string" && v.sourceSeries && v.referenceDate && v.syncedAtUtc), "observatory_snapshot");
+  const iso = __ITER % 2 ? "USA" : "BRA", tab = ["overview", "markets", "flows"][__ITER % 3];
+  const country = http.get(`${base}/api/v1/observatory/countries/${iso}?tab=${tab}`, { tags: { name: "observatory_country" } });
+  recordResponse(country, latencyObservatory, b => b.country?.iso3 === iso && b.tab === tab && Array.isArray(b.definitions) && b.bilateralStatus.includes("No licensed"), "observatory_country");
+  sleep(0.1);
 }

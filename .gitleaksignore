@@ -1,0 +1,2 @@
+# False-positive Gitleaks fingerprint: public browser localStorage key name ("meridian_consent_v1"), not a secret.
+6bc66f2fbf3fe0231930eb20734984f83654305f:frontend/src/contexts/consent.ts:generic-api-key:3

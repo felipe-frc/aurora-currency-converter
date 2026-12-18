@@ -4,6 +4,7 @@ using Aurora.Application.Calculators;
 using Aurora.Application.Calendar;
 using Aurora.Application.Commodities;
 using Aurora.Application.Markets;
+using Aurora.Application.Observatory;
 using Aurora.Domain.Common;
 using Aurora.Domain.FinancialCalculators;
 using Aurora.Domain.MarketData;
@@ -16,6 +17,16 @@ public static class PlatformEndpoints
 {
     public static RouteGroupBuilder MapPlatformEndpoints(this RouteGroupBuilder v1)
     {
+        v1.MapGet("/observatory/geography", (HttpContext context) =>
+        {
+            context.Response.Headers.CacheControl = "public,max-age=86400";
+            return Results.Ok(ObservatoryCatalog.Geography);
+        });
+        v1.MapGet("/observatory/snapshot", async (string? indicator, ObservatoryService service, CancellationToken ct) =>
+            Results.Ok(await service.GetSnapshotAsync(indicator ?? "gdp", ct)));
+        v1.MapGet("/observatory/countries/{iso3}", async (string iso3, string? tab, ObservatoryService service, CancellationToken ct) =>
+            Results.Ok(await service.GetCountryAsync(iso3, tab ?? "overview", ct)));
+
         v1.MapGet("/providers", (MarketDataService service) =>
         {
             var providers = service.GetProviderGovernance()

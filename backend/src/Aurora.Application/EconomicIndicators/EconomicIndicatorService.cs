@@ -53,16 +53,11 @@ public sealed class EconomicIndicatorService
             async ct =>
             {
                 var stored = await _store.GetLatestEconomicIndicatorsAsync(ct);
-                var expectedCodes = _providers
-                    .SelectMany(p => p.SupportedSeries)
-                    .Select(s => s.IndicatorCode)
-                    .ToHashSet(StringComparer.OrdinalIgnoreCase);
-                var freshCodes = stored
-                    .Where(s => (DateTimeOffset.UtcNow - s.IngestedAtUtc) <= TimeSpan.FromHours(12))
-                    .Select(s => s.IndicatorCode)
-                    .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-                if (expectedCodes.Count > 0 && expectedCodes.IsSubsetOf(freshCodes))
+                // Never block user HTTP requests with sequential multi-provider external fetches
+                // when durable observations are already persisted; ScheduledIngestionHostedService
+                // handles background refresh without causing 15s+ frontend timeouts.
+                if (stored.Count > 0)
                 {
                     return stored;
                 }
@@ -70,18 +65,22 @@ public sealed class EconomicIndicatorService
                 var today = DateOnly.FromDateTime(DateTime.UtcNow);
                 var from = today.AddDays(-180);
 
+                // Cold-start fallback when PostgreSQL is genuinely empty: bound total wait time.
+                using var coldCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                coldCts.CancelAfter(TimeSpan.FromSeconds(10));
+
                 foreach (var provider in _providers)
                 {
                     foreach (var descriptor in provider.SupportedSeries)
                     {
-                        if (freshCodes.Contains(descriptor.IndicatorCode))
+                        if (coldCts.IsCancellationRequested)
                         {
-                            continue;
+                            break;
                         }
 
                         try
                         {
-                            var observations = await provider.FetchObservationsAsync(descriptor.IndicatorCode, from, today, ct);
+                            var observations = await provider.FetchObservationsAsync(descriptor.IndicatorCode, from, today, coldCts.Token);
                             if (observations.Count > 0)
                             {
                                 await _store.UpsertEconomicObservationsAsync(observations, ct);

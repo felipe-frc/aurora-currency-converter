@@ -9,6 +9,10 @@ export default defineConfig({
   resolve: {
     alias: {
       "@": path.resolve(import.meta.dirname, "./src"),
+      "@observatory/world-countries.json": path.resolve(
+        import.meta.dirname,
+        "../backend/src/Aurora.Application/Observatory/Data/world-countries.json"
+      ),
     },
   },
 

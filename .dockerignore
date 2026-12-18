@@ -1,0 +1,28 @@
+# Deny everything by default so secrets, .git, .env files, backend source code,
+# local dependencies, and test/build artifacts never enter the root Docker build context.
+*
+
+# Frontend application source (excluding dependencies, build/test outputs, and env files)
+!frontend/
+frontend/node_modules/
+frontend/dist/
+frontend/coverage/
+frontend/playwright-report/
+frontend/test-results/
+frontend/blob-report/
+**/.env
+**/.env.*
+!frontend/.env.example
+
+# Single canonical Observatory catalogue shared with the frontend
+!backend/
+backend/*
+!backend/src/
+backend/src/*
+!backend/src/Aurora.Application/
+backend/src/Aurora.Application/*
+!backend/src/Aurora.Application/Observatory/
+backend/src/Aurora.Application/Observatory/*
+!backend/src/Aurora.Application/Observatory/Data/
+backend/src/Aurora.Application/Observatory/Data/*
+!backend/src/Aurora.Application/Observatory/Data/world-countries.json

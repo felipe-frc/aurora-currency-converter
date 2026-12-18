@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Aurora.Application.Abstractions;
+using Aurora.Application.Observatory;
 using Aurora.Domain.ValueObjects;
 using Microsoft.Extensions.Logging;
 
@@ -9,6 +10,7 @@ public sealed class FinancialIngestionCoordinator
 {
     private static readonly CurrencyCode[] AnchorBases = [new("EUR"), new("USD"), new("BRL")];
 
+    private readonly ObservatoryIngestionService? _observatory;
     private readonly IFinancialDataStore _store;
     private readonly IPlatformDataStore _platformStore;
     private readonly IReadOnlyList<IExchangeRateProvider> _fxProviders;
@@ -24,8 +26,10 @@ public sealed class FinancialIngestionCoordinator
         IEnumerable<IEconomicIndicatorProvider> economicProviders,
         IEnumerable<IMarketAssetProvider> marketProviders,
         IFinancialTelemetry telemetry,
-        ILogger<FinancialIngestionCoordinator> logger)
+        ILogger<FinancialIngestionCoordinator> logger,
+        ObservatoryIngestionService? observatory = null)
     {
+        _observatory = observatory;
         _store = store;
         _platformStore = platformStore;
         _fxProviders = fxProviders.OrderBy(p => p.Priority).ToArray();
@@ -37,7 +41,7 @@ public sealed class FinancialIngestionCoordinator
 
     public async Task<int> RunCycleAsync(CancellationToken cancellationToken)
     {
-        var totalUpserted = 0;
+        var totalUpserted = _observatory is null ? 0 : await _observatory.RunCycleAsync(cancellationToken);
 
         foreach (var provider in _fxProviders)
         {

@@ -1,4 +1,4 @@
-# Aurora FX 3.0 — Contratos da API HTTP (`/api/v1`)
+# Meridian (Aurora FX 3.0) — Contratos da API HTTP (`/api/v1`)
 
 Todos os endpoints retornam JSON UTF-8, respeitam rate limiting (`PublicApi`), CORS restrito e erros padronizados em `application/problem+json` (**RFC 9457**). Valores monetários e taxas decimais são serializados como strings decimais precisas para evitar perda de precisão IEEE 754.
 
@@ -78,3 +78,22 @@ Liquidação e retenção são arredondadas por lote para os minor units ISO 421
 A correção IPCA exige todos os meses inclusivos entre início/fim, normalizados para o primeiro dia. Meses ausentes ou ainda não publicados retornam `400 incomplete_inflation_coverage`; não são substituídos por estimativas. A interface sugere a última observação publicada obtida do backend.
 
 `WB_IRON_ORE` é `IRON_ORE`, média mensal de finos CFR China 62% Fe, unidade `USD/dmt`, escala 1. Histórico antigo anterior à especificação atual não é convertido para essa unidade. CSV e gráficos recebem a unidade do mesmo contrato.
+
+
+## Observatório global (Etapa 05)
+
+Todos os endpoints abaixo são GET, públicos, somente leitura, sujeitos ao rate limiter, CORS e compressão existentes. Nenhum deles consulta provedores externos.
+
+| Endpoint | Retorno / cache |
+|---|---|
+| `/api/v1/observatory/geography` | FeatureCollection Natural Earth, catálogo de economias e centros; `Cache-Control: public,max-age=86400` |
+| `/api/v1/observatory/snapshot?indicator=gdp` | Uma camada: definição, oito camadas habilitadas, valores por ISO3, cobertura, mínimo/máximo e intervalo real das referências; Redis 60s |
+| `/api/v1/observatory/countries/BRA?tab=overview` | País, definições/observações da aba, histórico PIB quando aplicável, centros e FX na aba markets; Redis 15min |
+
+Camadas: `gdp`, `gdpPerCapita`, `growth`, `inflation`, `policyRate`, `unemployment`, `fdiIn`, `reserves`. O snapshot também aceita `population` (`SP.POP.TOTL`, estimativas anuais em pessoas) para a distribuição regional, sem adicioná-lo às oito camadas do globo. Abas: `overview`, `markets`, `flows`. Identificadores arbitrários e demais indicadores que não são camadas retornam 400. Valores financeiros são strings, inclusive negativos e zero; ausência é chave ausente no snapshot e `null` no painel. Valores incluem unidade, frequência, período, referência, sincronização, provedor, série, fonte, licença, metodologia, natureza econômica, status original e flags de antiguidade.
+
+Ranking e distribuição usam a coorte anual de maior cobertura entre as últimas observações válidas; empates favorecem o ano mais recente. Globo e painéis mostram a última observação individual, podendo ter períodos distintos. A distribuição soma somente economias do catálogo, da mesma série, unidade, frequência e natureza; exclui agregados da fonte e informa cobertura e exclusões. Seu total representa a amostra, sem extrapolação mundial.
+
+O histórico mantém apenas observações reais. O FX indica moeda por USD, data diária de referência e histórico mensal, sem alegação de tempo real. `bilateralStatus` informa a ausência de conjunto bilateral autorizado. Seleção e troca de aba usam AbortSignal e chaves distintas; a resposta de outro país nunca é reutilizada como se fosse do país atual.
+
+A ingestão diária participa das advisory transaction leases PostgreSQL já existentes, inclusive cooldown e upsert idempotente. Falha de atualização preserva observações anteriores. A janela diária usa os timestamps persistidos, enquanto o cache do painel tem consistência eventual de até 15min. Filtros por prefixo/país e seleção agrupada do último registro são executados no banco em uma consulta, sem N+1 por país. O frontend não recebe valores dos widgets TradingView nos contratos próprios.

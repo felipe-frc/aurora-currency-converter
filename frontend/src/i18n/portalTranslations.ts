@@ -2,7 +2,6 @@ export type PortalLanguage = "pt-BR" | "en-US";
 
 export const portalTranslations = {
   "pt-BR": {
-    brandSubtitle: "Inteligência Financeira",
     nav: {
       overview: "Visão Geral",
       fx: "Câmbio",
@@ -17,11 +16,11 @@ export const portalTranslations = {
       calculators: "Calculadoras",
       favorites: "Favoritos",
     },
-    searchPlaceholder: "Buscar ativo, moeda, indicador ou código canônico...",
+    searchPlaceholder: "Buscar ativo, moeda ou indicador",
     searchEmpty: "Nenhum ativo encontrado para esta busca.",
     backendOfflineTitle: "Backend analítico não conectado neste ambiente",
     backendOfflineBody:
-      "Defina VITE_PLATFORM_API_URL apontando para a Aurora.Api (ex.: http://localhost:8080) para consultar séries oficiais, calendário, commodities e calculadoras decimais no backend.",
+      "Defina VITE_PLATFORM_API_URL apontando para a API Meridian (ex.: http://localhost:8080) para consultar séries oficiais, calendário, commodities e calculadoras decimais no backend.",
     unavailableTitle: "Módulo indisponível por governança de provedor",
     sourceLabel: "Fonte",
     updatedLabel: "Atualizado",
@@ -31,12 +30,12 @@ export const portalTranslations = {
     simulationDisclaimer:
       "Simulação matemática baseada exclusivamente nos parâmetros informados. Não representa recomendação de investimento nem garantia de rentabilidade.",
     overview: {
-      title: "Panorama Financeiro",
-      subtitle: "Dados oficiais verificáveis de câmbio, macroeconomia, commodities e calendário econômico.",
-      fxSection: "Principais Cotações Cambiais",
-      econSection: "Indicadores Macroeconômicos",
-      commoditiesSection: "Commodities (Séries Oficiais)",
-      calendarSection: "Próximas Divulgações Econômicas",
+      title: "Panorama financeiro",
+      subtitle: "Cada número com fonte e data de referência.",
+      fxSection: "Principais cotações cambiais",
+      econSection: "Indicadores macroeconômicos",
+      commoditiesSection: "Commodities (séries oficiais)",
+      calendarSection: "Calendário econômico",
       marketsStatusSection: "Governança e Disponibilidade de Mercados",
       quickActions: "Acesso Rápido",
     },
@@ -94,7 +93,6 @@ export const portalTranslations = {
     },
   },
   "en-US": {
-    brandSubtitle: "Financial Intelligence",
     nav: {
       overview: "Overview",
       fx: "FX & Rates",
@@ -109,11 +107,11 @@ export const portalTranslations = {
       calculators: "Calculators",
       favorites: "Favorites",
     },
-    searchPlaceholder: "Search asset, currency, indicator, or canonical ID...",
+    searchPlaceholder: "Search for an asset, currency or indicator",
     searchEmpty: "No matching assets found.",
     backendOfflineTitle: "Analytical backend not connected in this environment",
     backendOfflineBody:
-      "Set VITE_PLATFORM_API_URL pointing to Aurora.Api (e.g. http://localhost:8080) to load official series, calendar, commodities, and decimal calculators.",
+      "Set VITE_PLATFORM_API_URL pointing to API Meridian (e.g. http://localhost:8080) to load official series, calendar, commodities, and decimal calculators.",
     unavailableTitle: "Module unavailable due to provider governance",
     sourceLabel: "Source",
     updatedLabel: "Updated",
@@ -124,11 +122,11 @@ export const portalTranslations = {
       "Mathematical simulation based solely on user-supplied parameters. Not investment advice or a guaranteed return.",
     overview: {
       title: "Financial Overview",
-      subtitle: "Verifiable official FX rates, macroeconomic indicators, commodities, and economic calendar.",
+      subtitle: "Every number with a source and reference date.",
       fxSection: "Major FX Rates",
       econSection: "Macroeconomic Indicators",
       commoditiesSection: "Commodities (Official Series)",
-      calendarSection: "Upcoming Economic Releases",
+      calendarSection: "Economic calendar",
       marketsStatusSection: "Market Provider Governance & Availability",
       quickActions: "Quick Access",
     },

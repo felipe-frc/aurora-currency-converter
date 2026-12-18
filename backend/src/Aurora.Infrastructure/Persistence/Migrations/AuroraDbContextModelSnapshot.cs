@@ -463,7 +463,16 @@ namespace Aurora.Infrastructure.Persistence.Migrations
                             NameEnUs = "Kuwaiti Dinar",
                             NamePtBr = "Dinar Kuwaitiano",
                             NumericCode = "414"
-                        });
+                        },
+                        new { Code = "CZK", IsActive = true, IsFeatured = false, MinorUnits = (short)2, NameEnUs = "Czech Koruna", NamePtBr = "Coroa Tcheca", NumericCode = "203" },
+                        new { Code = "HUF", IsActive = true, IsFeatured = false, MinorUnits = (short)2, NameEnUs = "Forint", NamePtBr = "Forint Húngaro", NumericCode = "348" },
+                        new { Code = "ISK", IsActive = true, IsFeatured = false, MinorUnits = (short)0, NameEnUs = "Iceland Krona", NamePtBr = "Coroa Islandesa", NumericCode = "352" },
+                        new { Code = "IDR", IsActive = true, IsFeatured = false, MinorUnits = (short)2, NameEnUs = "Rupiah", NamePtBr = "Rupia Indonésia", NumericCode = "360" },
+                        new { Code = "ILS", IsActive = true, IsFeatured = false, MinorUnits = (short)2, NameEnUs = "New Israeli Sheqel", NamePtBr = "Novo Shekel Israelense", NumericCode = "376" },
+                        new { Code = "MYR", IsActive = true, IsFeatured = false, MinorUnits = (short)2, NameEnUs = "Malaysian Ringgit", NamePtBr = "Ringgit Malaio", NumericCode = "458" },
+                        new { Code = "PHP", IsActive = true, IsFeatured = false, MinorUnits = (short)2, NameEnUs = "Philippine Peso", NamePtBr = "Peso Filipino", NumericCode = "608" },
+                        new { Code = "RON", IsActive = true, IsFeatured = false, MinorUnits = (short)2, NameEnUs = "Romanian Leu", NamePtBr = "Leu Romeno", NumericCode = "946" },
+                        new { Code = "THB", IsActive = true, IsFeatured = false, MinorUnits = (short)2, NameEnUs = "Baht", NamePtBr = "Baht Tailandês", NumericCode = "764" });
                 });
 
             modelBuilder.Entity("Aurora.Infrastructure.Persistence.EconomicCalendarEventEntity", b =>
@@ -605,6 +614,11 @@ namespace Aurora.Infrastructure.Persistence.Migrations
                         .HasMaxLength(120)
                         .HasColumnType("character varying(120)")
                         .HasColumnName("name_pt_br");
+
+                    b.Property<string>("ObservationStatus")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("observation_status");
 
                     b.Property<string>("Provider")
                         .IsRequired()

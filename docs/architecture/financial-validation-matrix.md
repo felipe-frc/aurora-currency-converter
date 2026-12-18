@@ -1,6 +1,6 @@
-# Aurora FX 3.0 — Matriz Permanente de Validação Financeira
+# Meridian (Aurora FX 3.0) — Matriz Permanente de Validação Financeira
 
-Este documento registra evidências técnicas internas da Etapa 03. As observações das tabelas são amostras com data de referência, não cotações em tempo real nem certificação financeira/jurídica. A revisão de 2026-12-03 substitui as aprovações anteriores de renda fixa e CoinGecko; a etapa integral permanece não homologada enquanto o escopo programático de cripto não tiver solução autorizada.
+Este documento registra evidências técnicas internas da Etapa 03. As observações das tabelas são amostras com data de referência, não cotações em tempo real nem certificação financeira/jurídica. A revisão de 2026-12-03 substitui as aprovações anteriores de renda fixa e CoinGecko; o escopo programático de criptoativos foi posteriormente resolvido na mesma data via **Coin Metrics Community API (`CC BY-NC 4.0`)**, conforme registrado na seção 3 abaixo e em [data-providers.md](./data-providers.md).
 
 - **Data da revisão local (Docker Compose real):** `2026-12-03`
 - **Integridade verificada:** amostras oficiais, testes automatizados e fluxos reais abaixo; ausência de defeitos não é afirmada universalmente. Mocks só validam contratos de teste, não a disponibilidade externa.
@@ -164,3 +164,34 @@ Após os fluxos, commodities passaram a 1.601 por backfill oficial; indicadores 
 ### Correção dos alertas CodeQL de logs
 
 O primeiro CodeQL agregado do HEAD `3e1f6aa` concluiu com sucesso, mas apontou três alertas médios `cs/log-forging` (#8, #9 e #10) em código preexistente. Eles foram tratados, não ignorados: logs de failover deixam de incluir moeda/par do pedido; namespaces de cache passam a ser literais de uma lista fechada, sem símbolos, datas ou fragmentos de chaves. Quatro regressões verificam chaves com CR/LF e ausência de conteúdo injetado em telemetria. Os limites de cache, failover e rate limiting permanecem preservados. O resultado remoto definitivo deve ser conferido no HEAD que contém essa correção.
+
+
+## Observatório financeiro global — homologação local de 2026-12-05
+
+Escopo: substituir exclusivamente o corpo da Visão Geral por Globo.GL/Three.js, controles essenciais, legenda, tooltip, painel Panorama/Mercados/Fluxos e faixa TradingView. Hero, blocos antigos e footer foram retirados dessa rota. Header/navbar aprovados foram preservados nesta etapa; o footer continua nas outras rotas. A árvore já continha alterações visuais locais anteriores ao trabalho, portanto o diff contra HEAD também as inclui.
+
+Referência inspecionada: [GRIP UC21](https://grip3d.com/uc21) e [detalhes do produto](https://www.grip3d.com/uc21/details), via REA e observação controlada no navegador. Foram observados rotação, hover, seleção, pausa, centros, oceano escuro e 177 polígonos em âmbar. Os próprios detalhes distinguem estimativas antigas de índices e arcos ilustrativos; esses números e conexões **não** foram transferidos. A implementação usa geografia e fontes oficiais próprias, sem iframe da referência, imagem do globo ou extração de valores de widgets. A entrada lateral B+C e as três abas seguem o pedido, ampliando o painel simples da referência.
+
+| Validação | Evidência final |
+|---|---|
+| Backend Release | 81 unitários, 28 integrações PostgreSQL/Redis e 3 de arquitetura; sem testes ignorados |
+| Integridade nova | Licenças das 16 séries, agregados fora do catálogo, valores nulos/negativos/zero, precisão e status, paginação, política compartilhada do euro, provider 429/503, revisão idempotente e snapshot concorrente |
+| Falha de atualização | Valor antigo persistido preservado com `isStale`, cancelamento propagado; provider legado recente não bloqueia lote ECB estrito |
+| Frontend | 100 testes Vitest; limites 80/80/75/70 mantidos; types/lint/build aprovados |
+| Playwright determinístico | 7 fluxos do conversor/header/navegação; observatório com fixtures, erro 503/retry e perda de contexto |
+| Playwright real | 5 fluxos amplos de dados financeiros, calculadoras, mercados/fundamentos, idiomas/tema/mobile e observatório com histórico real |
+| Navegadores | 12 cenários determinísticos de observatório aprovados em Chrome, Edge, Firefox e WebKit |
+| Acessibilidade/responsividade | Lista nacional alternativa ao canvas, controles nomeados, foco de fechamento, abas por setas, seleção por teclado no SVG, reduced motion, 320/390/768/1024/1440px sem overflow global; controles móveis de 44px |
+| Carga/isolamento | Script k6 existente estendido; bancos/credenciais de teste, read-only API e transporte externo bloqueado; resultados em performance-baseline |
+| Segurança | npm audit completo e NuGet transitivo sem vulnerabilidades; Gitleaks no diff e arquivos novos sem achados; nenhum acesso às credenciais definitivas |
+| Preservação | 1.563 observações legadas presentes; 297 registros FX legados preservados e 1.102 ECB explícitos adicionados. Nenhum volume existente foi removido |
+| Git | Branch `feat/design-production`, HEAD `078645bebc8f41f8f9a4babd686de0ce179ae3c8`; sem stage/commit/push/PR/merge/tag/release/deploy público |
+
+Arquivos e dependências: `globe.gl`, `three`, tipos Three como dev dependency; um ciclo de cena imperativo dentro do componente lazy, sem wrapper React adicional nem motor próprio. Dados geográficos/licenças ficam em recursos da Application; novas funções dos clientes existentes usam a resiliência/telemetria atuais. O seletor de última observação foi agrupado em SQL, eliminando o N+1 anterior. Flags por país reutilizam o componente existente. Foram removidos o bitmap antigo, a fonte serifada sem consumidor e os estilos/conversores temporais exclusivos da composição retirada; não foram mantidos backups.
+
+Comparação ao HEAD (que antecede parte das alterações visuais já locais): Overview 13.743→8.487 bytes, CSS compartilhado 10.764→aprox.21.800 bytes, layout 9.805→9.310 bytes. Novos recursos/código Application do observatório: aprox.298kB (principalmente geografia); pasta frontend do observatório: aprox.46kB incluindo testes. Bundle 3D lazy de aprox.582kB gzip é a principal adição; o aviso de tamanho permanece explícito.
+
+Limitações para homologação: não foi comprovada a meta de 60 FPS neste host; WebKit headless usou corretamente a alternativa geográfica após qualidade mínima. Sessões longas/dispositivos físicos não foram homologados. Séries anuais podem ser muito antigas e dívida/bolsas têm cobertura parcial, com período original exposto. Acesso bilateral IMF/Comtrade segue desabilitado e nenhum arco é inferido. Widgets podem impor restrições próprias por bolsa; não há scraping nem garantia de disponibilidade externa. O veredito integral não é declarado enquanto essas condições de desempenho/dispositivo exigirem validação do proprietário.
+
+
+A corrida de carregamento externo do ticker foi reproduzida com transporte atrasado durante mudança de tema e saída da rota. A correção preserva integralmente o embed e sua configuração: conserva somente o wrapper pendente fora do DOM até `load/error`, evitando que o script oficial encontre pai nulo. Não encapsula, extrai nem replica dados financeiros. Uma regressão cobre as duas transições; os fluxos reais continuam verificando ausência de erros de página.

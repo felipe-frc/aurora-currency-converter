@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import { Router } from "wouter";
 import { memoryLocation } from "wouter/memory-location";
 import { LanguageProvider } from "@/contexts/LanguageContext";
+import { ConsentProvider } from "@/contexts/ConsentContext";
 import { ThemeProvider } from "@/contexts/ThemeContext";
 import { PortalLayout } from "@/components/layout/PortalLayout";
 import {
@@ -34,7 +35,9 @@ function renderWithProviders(ui: React.ReactNode, path = "/") {
     <QueryClientProvider client={client}>
       <ThemeProvider defaultTheme="dark">
         <LanguageProvider defaultLanguage="pt-BR">
-          <Router hook={hook}>{ui}</Router>
+          <ConsentProvider>
+            <Router hook={hook}>{ui}</Router>
+          </ConsentProvider>
         </LanguageProvider>
       </ThemeProvider>
     </QueryClientProvider>
@@ -70,7 +73,7 @@ describe("Portal components and pages", () => {
             unavailabilityReason: "Licença comercial necessária",
           }}
         />
-        <ProvenanceBar provider="BCB/SGS" timestamp="2026-10-01T12:00:00Z" isStale />
+        <ProvenanceBar provider="BCB/SGS" attribution="Fonte: BCB/SGS" timestamp="2026-10-01T12:00:00Z" isStale />
         <FavoriteToggleButton active={false} onClick={toggle} label="Favoritar USD" />
       </div>
     );
@@ -80,6 +83,7 @@ describe("Portal components and pages", () => {
     expect(screen.getByText("Sem dados")).toBeInTheDocument();
     expect(screen.getByText(/Licença comercial necessária/i)).toBeInTheDocument();
     expect(screen.getByText(/BCB\/SGS/)).toBeInTheDocument();
+    expect(screen.queryByText(/Fonte:\s*Fonte:/i)).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Tentar novamente" }));
     expect(retry).toHaveBeenCalledTimes(1);
@@ -117,7 +121,7 @@ describe("Portal components and pages", () => {
       </PortalLayout>
     );
 
-    expect(screen.getByText("Panorama Financeiro")).toBeInTheDocument();
+    expect(screen.getByText("Observatório financeiro global")).toBeInTheDocument();
     expect(screen.getByText("Câmbio e Conversão Monetária")).toBeInTheDocument();
     expect(screen.getByText("Economia e Indicadores Macroeconômicos")).toBeInTheDocument();
     expect(screen.getByText("Commodities e Índices de Referência")).toBeInTheDocument();
@@ -128,7 +132,7 @@ describe("Portal components and pages", () => {
     expect(screen.getByText("Fontes de Dados, Licenças e Metodologia")).toBeInTheDocument();
   });
 
-  it("handles PortalLayout mobile toggle, search input, and FavoritesPage items", async () => {
+  it("handles PortalLayout navigation, search input, and FavoritesPage items", async () => {
     const user = userEvent.setup();
     window.localStorage.setItem(
       "aurora_portal_favorites_v1",
@@ -151,9 +155,9 @@ describe("Portal components and pages", () => {
       "/favorites"
     );
 
-    const menuBtn = screen.getByRole("button", { name: "Toggle navigation menu" });
-    await user.click(menuBtn);
+    expect(screen.getByRole("navigation", { name: "Navegação do portal" })).toBeInTheDocument();
 
+    await user.click(screen.getByRole("button", { name: "Busca global" }));
     const searchInput = screen.getByRole("searchbox");
     await user.type(searchInput, "USD");
     await user.clear(searchInput);

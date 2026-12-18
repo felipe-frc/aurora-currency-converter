@@ -395,3 +395,30 @@ export interface PortalFavoriteItem {
   route: string;
   addedAt: string;
 }
+
+
+export interface ObservatoryCountry {
+  iso3: string; iso2: string; namePt: string; nameEn: string; region: string; currencies: string[];
+  lat: number; lng: number; hasGeometry: boolean; worldBank: boolean; euroArea: boolean;
+}
+export interface ObservatoryIndicator {
+  id: string; sourceCode: string; namePt: string; nameEn: string; unit: string; kind: string;
+  scale: "log" | "linear"; tab: string; providerSlug: string; sourceUrl: string; license: string; methodology: string; isLayer: boolean;
+}
+export interface ObservatoryValue {
+  value: string; unit: string; period: string; referenceDate: string; syncedAtUtc: string; frequency: string;
+  provider: string; sourceSeries: string; sourceUrl: string; license: string; methodology: string; kind: string;
+  sourceStatus: string | null; isStale: boolean; isLagged: boolean;
+}
+export interface FinancialCentre { city: string; iso3: string; exchange: string; symbol: string; lat: number; lng: number; source: string }
+export interface CountryFeature { type: "Feature"; properties: { iso3: string }; geometry: { type: "Polygon" | "MultiPolygon"; coordinates: number[][][] | number[][][][] } }
+export interface ObservatoryGeography { type: "FeatureCollection"; countries: ObservatoryCountry[]; features: CountryFeature[]; centres: FinancialCentre[]; source: string; validatedAt: string }
+export interface ObservatorySnapshot {
+  indicator: ObservatoryIndicator; layers: ObservatoryIndicator[]; countries: ObservatoryCountry[]; values: Record<string, ObservatoryValue>;
+  coverage: number; eligibleEconomies: number; minValue: string | null; maxValue: string | null; earliestPeriod: string | null; latestPeriod: string | null;
+}
+export interface ObservatoryPanel {
+  country: ObservatoryCountry; tab: string; indicators: Record<string, ObservatoryValue | null>; gdpHistory: ObservatoryValue[];
+  centres: FinancialCentre[]; fx: { currency: string; rate: string; referenceDate: string; syncedAtUtc: string; provider: string; unit: string; frequency: string; isStale: boolean; history: { date: string; value: string }[] }[];
+  bilateralStatus: string; definitions: ObservatoryIndicator[];
+}

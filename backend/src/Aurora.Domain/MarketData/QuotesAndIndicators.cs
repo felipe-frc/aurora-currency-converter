@@ -169,4 +169,7 @@ public sealed record EconomicIndicatorObservation(
     DateOnly ReferenceDate,
     DateTimeOffset IngestedAtUtc,
     string Provider,
-    string Attribution);
+    string Attribution)
+{
+    public string? ObservationStatus { get; init; }
+}

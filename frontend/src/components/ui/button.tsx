@@ -13,15 +13,15 @@ type ButtonProps = React.ButtonHTMLAttributes<HTMLButtonElement> & {
 
 const getButtonClasses = (variant: ButtonVariant, size: ButtonSize) => {
   const baseClasses =
-    "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0";
+    "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0";
 
   const variantClasses = {
-    default: "bg-cyan-500 text-white hover:bg-cyan-600",
-    destructive: "bg-red-500 text-white hover:bg-red-600",
-    outline: "border border-cyan-500/30 bg-transparent hover:bg-cyan-500/10 hover:text-white",
-    secondary: "bg-white/10 text-white hover:bg-white/20",
-    ghost: "hover:bg-white/10 hover:text-white",
-    link: "text-cyan-300 underline-offset-4 hover:underline",
+    default: "bg-primary text-primary-foreground hover:opacity-90",
+    destructive: "bg-destructive text-destructive-foreground hover:opacity-90",
+    outline: "border border-border bg-card text-foreground hover:bg-muted",
+    secondary: "bg-muted text-foreground hover:bg-accent",
+    ghost: "hover:bg-muted hover:text-foreground",
+    link: "text-primary underline-offset-4 hover:underline",
   };
 
   const sizeClasses = {

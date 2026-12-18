@@ -1,8 +1,8 @@
-# Aurora FX 3.0 — System Architecture Overview
+# Meridian (Aurora FX 3.0) — System Architecture Overview
 
 ## 1. Product Direction
 
-Aurora FX is a **public financial intelligence portal** providing authoritative currency conversion, exchange rate series, macroeconomic indicators, and an extensible unified financial market foundation (equities, indices, cryptocurrencies, commodities, comparative analytics, and financial calculators). No private user portfolios, personal expense tracking, or administrative back-office accounts belong to the initial scope.
+**Meridian — Global Financial Intelligence** (internal assemblies retain the `Aurora.*` namespace for compatibility) is a **public financial intelligence portal** providing authoritative currency conversion, exchange rate series, macroeconomic indicators, and an extensible unified financial market foundation (equities, indices, cryptocurrencies, commodities, comparative analytics, and financial calculators). No private user portfolios, personal expense tracking, or administrative back-office accounts belong to the initial scope.
 
 ---
 

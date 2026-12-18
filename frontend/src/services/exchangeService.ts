@@ -53,6 +53,9 @@ export type FetchExchangeRateOptions = {
 };
 
 export type AuthoritativeConversionQuote = {
+  exactResult?: string;
+  exactRate?: string;
+  roundingPolicy?: string;
   convertedAmount: number;
   rate: number;
   quoteTimestamp: string;
@@ -277,7 +280,7 @@ export const requestPlatformConversion = async (
       if (response.status === 404) {
         throw new ExchangeRateError(
           "currency_not_found",
-          "Currency was not found in Aurora FX API",
+          "Currency was not found in Meridian API",
           response.status
         );
       }
@@ -285,7 +288,7 @@ export const requestPlatformConversion = async (
       if (response.status === 422) {
         throw new ExchangeRateError(
           "unsupported_currency",
-          "Currency pair is not supported by Aurora FX API",
+          "Currency pair is not supported by Meridian API",
           response.status
         );
       }
@@ -293,7 +296,7 @@ export const requestPlatformConversion = async (
       if (response.status === 429) {
         throw new ExchangeRateError(
           "rate_limit",
-          "Aurora FX API rate limit exceeded",
+          "Meridian API rate limit exceeded",
           response.status
         );
       }
@@ -311,7 +314,7 @@ export const requestPlatformConversion = async (
     } catch {
       throw new ExchangeRateError(
         "invalid_response",
-        "Aurora FX API returned invalid JSON"
+        "Meridian API returned invalid JSON"
       );
     }
 
@@ -327,7 +330,7 @@ export const requestPlatformConversion = async (
     ) {
       throw new ExchangeRateError(
         "invalid_rate",
-        "Aurora FX API returned an invalid rate or converted amount"
+        "Meridian API returned an invalid rate or converted amount"
       );
     }
 
@@ -339,13 +342,16 @@ export const requestPlatformConversion = async (
     ) {
       throw new ExchangeRateError(
         "invalid_response",
-        "Aurora FX API response is missing provenance metadata"
+        "Meridian API response is missing provenance metadata"
       );
     }
 
     return {
       convertedAmount,
       rate,
+      exactResult: String(data.convertedAmount),
+      exactRate: String(data.rate),
+      roundingPolicy: data.roundingPolicy ?? "BankersEven",
       quoteTimestamp: data.quoteTimestamp,
       provider: data.provider,
       isStale: Boolean(data.isStale),

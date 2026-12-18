@@ -1,7 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 import { toast } from "sonner";
 import { useLanguage } from "@/contexts/useLanguage";
-import { roundMonetaryAmount } from "@/data/currencies";
 import { useLocalStorage } from "@/hooks/useLocalStorage";
 import {
   fetchExchangeRate,
@@ -10,6 +9,7 @@ import {
   requestPlatformConversion,
 } from "@/services/exchangeService";
 import type { ConversionResult, Favorite } from "@/types/currency";
+import { multiplyCurrency } from "@/utils/currencyCalculations";
 
 const MAX_HISTORY_LENGTH = 50;
 const MAX_FAVORITES_LENGTH = 20;
@@ -53,6 +53,9 @@ const validateConversionData = (data: unknown): data is ConversionResult[] => {
       typeof item.rate === "number" &&
       Number.isFinite(item.rate) &&
       item.rate > 0 &&
+      (item.exactResult === undefined || typeof item.exactResult === "string" && Number(item.exactResult) === item.result && /^\d+(?:\.\d+)?(?:e[+-]?\d+)?$/i.test(item.exactResult)) &&
+      (item.exactRate === undefined || typeof item.exactRate === "string" && Number(item.exactRate) === item.rate && /^\d+(?:\.\d+)?(?:e[+-]?\d+)?$/i.test(item.exactRate)) &&
+      (item.roundingPolicy === undefined || typeof item.roundingPolicy === "string") &&
       typeof item.timestamp === "string" &&
       !Number.isNaN(Date.parse(item.timestamp))
   );
@@ -79,26 +82,40 @@ const createDirectConversionResult = (
   toCurrency: string,
   rate: number
 ): ConversionResult => {
+  const exactResult = multiplyCurrency(String(amount), String(rate), toCurrency, "AwayFromZero");
   return {
     from: fromCurrency,
     to: toCurrency,
     amount,
-    result: roundMonetaryAmount(amount * rate, toCurrency),
+    result: Number(exactResult),
+    exactResult,
+    exactRate: String(rate),
+    roundingPolicy: "AwayFromZero",
     rate,
     timestamp: new Date().toISOString(),
   };
 };
 
-export function useCurrencyConverter() {
+export function useCurrencyConverter({ autoQuote = false, initialFrom = "BRL", initialTo = "USD" }: { autoQuote?: boolean; initialFrom?: string; initialTo?: string } = {}) {
   const { t } = useLanguage();
   const activeControllerRef = useRef<AbortController | null>(null);
   const requestIdRef = useRef(0);
+  const quotes = useRef(new Map<string, { value: ConversionResult; expires: number }>());
+  const latestAmount = useRef("100");
 
   const [amount, setAmountState] = useState("100");
-  const [fromCurrency, setFromCurrencyState] = useState("BRL");
-  const [toCurrency, setToCurrencyState] = useState("USD");
+  const [fromCurrency, setFromCurrencyState] = useState(initialFrom);
+  const [toCurrency, setToCurrencyState] = useState(initialTo);
   const [result, setResult] = useState<ConversionResult | null>(null);
   const [loading, setLoading] = useState(false);
+  const [reference, setReference] = useState<ConversionResult | null>(null);
+  const [error, setError] = useState<string>();
+  const cachedConversion = useCallback((raw: string, from: string, to: string): ConversionResult | null => {
+    const cached = quotes.current.get(`${from}/${to}`), value = Number(raw);
+    if (!cached || cached.expires <= Date.now() || !raw.trim() || !Number.isFinite(value) || value <= 0 || value > MAX_CONVERSION_AMOUNT) return null;
+    const exactResult = multiplyCurrency(raw, cached.value.exactRate ?? String(cached.value.rate), to, cached.value.roundingPolicy ?? "BankersEven");
+    return { ...cached.value, amount: value, result: Number(exactResult), exactResult };
+  }, []);
 
   const [history, setHistory] = useLocalStorage<ConversionResult[]>(
     STORAGE_KEYS.history,
@@ -127,39 +144,53 @@ export function useCurrencyConverter() {
 
   const setAmount = useCallback(
     (nextAmount: string) => {
-      abortActiveRequest();
+      if (!autoQuote) abortActiveRequest();
+      latestAmount.current = nextAmount;
       setAmountState(nextAmount);
-      setResult(null);
+      setResult(cachedConversion(nextAmount, fromCurrency, toCurrency));
+      setError(undefined);
     },
-    [abortActiveRequest]
+    [abortActiveRequest, autoQuote, cachedConversion, fromCurrency, toCurrency]
   );
 
   const setFromCurrency = useCallback(
     (nextCurrency: string) => {
       abortActiveRequest();
       setFromCurrencyState(nextCurrency);
-      setResult(null);
+      const cached = cachedConversion(amount, nextCurrency, toCurrency);
+      setResult(cached); setReference(cached); setError(undefined);
     },
-    [abortActiveRequest]
+    [abortActiveRequest, cachedConversion, amount, toCurrency]
   );
 
   const setToCurrency = useCallback(
     (nextCurrency: string) => {
       abortActiveRequest();
       setToCurrencyState(nextCurrency);
-      setResult(null);
+      const cached = cachedConversion(amount, fromCurrency, nextCurrency);
+      setResult(cached); setReference(cached); setError(undefined);
     },
-    [abortActiveRequest]
+    [abortActiveRequest, cachedConversion, amount, fromCurrency]
   );
 
+  const recordConversion = useCallback((value: ConversionResult) => {
+    setHistory(previous => {
+      const last = previous[0];
+      if (last && last.from === value.from && last.to === value.to && last.amount === value.amount &&
+          (last.exactRate ?? last.rate) === (value.exactRate ?? value.rate) &&
+          (last.exactResult ?? last.result) === (value.exactResult ?? value.result)) return previous;
+      return [{ ...value, timestamp: new Date().toISOString() }, ...previous].slice(0, MAX_HISTORY_LENGTH);
+    });
+  }, [setHistory]);
+
   const storeConversion = useCallback(
-    (conversionData: ConversionResult) => {
-      setResult(conversionData);
-      setHistory((previousHistory) =>
-        [conversionData, ...previousHistory].slice(0, MAX_HISTORY_LENGTH)
-      );
+    (conversionData: ConversionResult, record = true, fresh = true) => {
+      if (fresh) quotes.current.set(`${conversionData.from}/${conversionData.to}`, { value: conversionData, expires: Date.now() + 60_000 });
+      setResult(autoQuote && Number(latestAmount.current) !== conversionData.amount ? cachedConversion(latestAmount.current, conversionData.from, conversionData.to) : conversionData);
+      setReference(conversionData);
+      if (record) recordConversion(conversionData);
     },
-    [setHistory]
+    [recordConversion, autoQuote, cachedConversion]
   );
 
   const getExchangeErrorMessage = useCallback(
@@ -190,7 +221,7 @@ export function useCurrencyConverter() {
     [t]
   );
 
-  const convertCurrency = useCallback(async () => {
+  const convertCurrency = useCallback(async (silent = false) => {
     const trimmedAmount = amount.trim();
     const numericAmount = Number(trimmedAmount);
 
@@ -200,9 +231,12 @@ export function useCurrencyConverter() {
       numericAmount <= 0 ||
       numericAmount > MAX_CONVERSION_AMOUNT
     ) {
-      toast.error(t("invalidAmount"));
+      if (!silent) toast.error(t("invalidAmount"));
       return;
     }
+    setError(undefined);
+    const cached = cachedConversion(trimmedAmount, fromCurrency, toCurrency);
+    if (cached) { storeConversion(cached, !silent, false); return; }
 
     if (fromCurrency === toCurrency) {
       abortActiveRequest();
@@ -213,8 +247,8 @@ export function useCurrencyConverter() {
         1
       );
 
-      storeConversion(conversionData);
-      toast.success(t("conversionSuccess"));
+      storeConversion(conversionData, !silent);
+      if (!silent) toast.success(t("conversionSuccess"));
       return;
     }
 
@@ -251,6 +285,9 @@ export function useCurrencyConverter() {
           quoteTimestamp: quote.quoteTimestamp,
           provider: quote.provider,
           isStale: quote.isStale,
+          exactResult: quote.exactResult,
+          exactRate: quote.exactRate,
+          roundingPolicy: quote.roundingPolicy,
         };
       } else {
         const rate = await fetchExchangeRate(fromCurrency, toCurrency, {
@@ -269,15 +306,16 @@ export function useCurrencyConverter() {
         return;
       }
 
-      storeConversion(conversionData);
-      toast.success(t("conversionSuccess"));
+      storeConversion(conversionData, !silent);
+      if (!silent) toast.success(t("conversionSuccess"));
     } catch (error) {
       const errorCode = getExchangeRateErrorCode(error);
       if (errorCode === "aborted") {
         return;
       }
 
-      toast.error(`${t("errorPrefix")}: ${getExchangeErrorMessage(error)}`);
+      setError(getExchangeErrorMessage(error));
+      if (!silent) toast.error(`${t("errorPrefix")}: ${getExchangeErrorMessage(error)}`);
       console.error("Currency conversion failed:", {
         code: errorCode ?? "unexpected_error",
       });
@@ -295,14 +333,42 @@ export function useCurrencyConverter() {
     storeConversion,
     t,
     toCurrency,
+    cachedConversion,
   ]);
+
+  const refreshPair = useEffectEvent(() => { void convertCurrency(true); });
+  const validAmount = Number(amount) > 0 && Number(amount) <= MAX_CONVERSION_AMOUNT;
+  const needsQuote = autoQuote && validAmount && !result && !loading && !error;
+  useEffect(() => {
+    if (!needsQuote) return;
+    const timer = window.setTimeout(refreshPair, 180);
+    return () => window.clearTimeout(timer);
+  }, [needsQuote, fromCurrency, toCurrency]);
+
+  // A default preview is not a user conversion. Only persist settled edits.
+  const edited = useRef(false);
+  const previousInput = useRef({ amount, fromCurrency, toCurrency });
+  useEffect(() => {
+    const previous = previousInput.current;
+    if (previous.amount !== amount || previous.fromCurrency !== fromCurrency || previous.toCurrency !== toCurrency) edited.current = true;
+    previousInput.current = { amount, fromCurrency, toCurrency };
+    if (!edited.current || !autoQuote || !result || error || loading || result.from !== fromCurrency ||
+        result.to !== toCurrency || result.amount !== Number(amount)) return;
+    const timer = window.setTimeout(() => {
+      if (!edited.current) return;
+      edited.current = false;
+      recordConversion(result);
+    }, 750);
+    return () => window.clearTimeout(timer);
+  }, [amount, autoQuote, error, fromCurrency, loading, recordConversion, result, toCurrency]);
 
   const swapCurrencies = useCallback(() => {
     abortActiveRequest();
     setFromCurrencyState(toCurrency);
     setToCurrencyState(fromCurrency);
-    setResult(null);
-  }, [abortActiveRequest, fromCurrency, toCurrency]);
+    const cached = cachedConversion(amount, toCurrency, fromCurrency);
+    setResult(cached); setReference(cached); setError(undefined);
+  }, [abortActiveRequest, amount, cachedConversion, fromCurrency, toCurrency]);
 
   const addToFavorites = useCallback(() => {
     if (favorites.length >= MAX_FAVORITES_LENGTH) {
@@ -345,11 +411,11 @@ export function useCurrencyConverter() {
   );
 
   const clearHistory = useCallback(() => {
-    abortActiveRequest();
+    edited.current = false;
     setHistory([]);
-    setResult(null);
+    if (!autoQuote) { abortActiveRequest(); setResult(null); }
     toast.success(t("historyCleared"));
-  }, [abortActiveRequest, setHistory, t]);
+  }, [abortActiveRequest, autoQuote, setHistory, t]);
 
   const clearFavorites = useCallback(() => {
     setFavorites([]);
@@ -361,9 +427,10 @@ export function useCurrencyConverter() {
       abortActiveRequest();
       setFromCurrencyState(favorite.from);
       setToCurrencyState(favorite.to);
-      setResult(null);
+      const cached = cachedConversion(amount, favorite.from, favorite.to);
+      setResult(cached); setReference(cached); setError(undefined);
     },
-    [abortActiveRequest]
+    [abortActiveRequest, amount, cachedConversion]
   );
 
   return {
@@ -375,6 +442,8 @@ export function useCurrencyConverter() {
     setToCurrency,
     result,
     loading,
+    reference,
+    error,
     history,
     favorites,
     maxHistoryLength: MAX_HISTORY_LENGTH,
