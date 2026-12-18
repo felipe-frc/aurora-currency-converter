@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { centres, countries } from "../../../../backend/src/Aurora.Application/Observatory/Data/world-countries.json";
+import { centres, countries } from "@observatory/world-countries.json";
 
 describe("verified market catalogue", () => {
   it("covers every mapped centre with an explicit embedding policy and a complete index identifier", () => {

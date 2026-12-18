@@ -2,7 +2,10 @@
   "compilerOptions": {
     "baseUrl": ".",
     "paths": {
-      "@/*": ["src/*"]
+      "@/*": ["src/*"],
+      "@observatory/world-countries.json": [
+        "../backend/src/Aurora.Application/Observatory/Data/world-countries.json"
+      ]
     }
   },
   "files": [],
