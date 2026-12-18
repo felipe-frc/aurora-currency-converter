@@ -13,7 +13,7 @@ vi.mock("globe.gl", () => ({ default: class {
     const control = { autoRotate: true, autoRotateSpeed: 0, addEventListener: vi.fn(), removeEventListener: vi.fn() };
     const renderer = { info: { render: { calls: 3 } }, domElement: canvas, setPixelRatio: vi.fn(), dispose: vi.fn(), forceContextLoss: vi.fn() };
     const scene = { traverse: vi.fn() };
-    const view = { lat: 18, lng: -20, altitude: 2 };
+    const view = { lat: 12, lng: -67, altitude: 2 };
     const instance = new Proxy({} as Record<string, unknown>, { get(_, name: string) {
       if (name === "controls") return () => control;
       if (name === "renderer") return () => renderer;
@@ -36,18 +36,19 @@ describe("Globe.GL integration and geographical recovery", () => {
     vi.stubGlobal("IntersectionObserver", class { observe = vi.fn(); disconnect = vi.fn(); });
   });
   afterEach(() => vi.unstubAllGlobals());
-  function props() { return { geography, snapshot, language: "pt-BR", rotating: true, showCentres: false, reducedMotion: false, onSelect: vi.fn(), leaderRef: createRef<SVGPathElement>(), panelRef: createRef<HTMLElement>() }; }
+  function props() { return { geography, snapshot, language: "pt-BR", rotating: true, showCentres: false, reducedMotion: false, onSelect: vi.fn(), leaderRef: createRef<SVGPathElement>() }; }
   it("reuses one renderer on layer, country, language and control updates; hover uses memory; unmount disposes GPU resources", async () => {
     const p = props(), handle = createRef<GlobeHandle>();
     const result = render(<GlobeStage {...p} ref={handle} />);
     await waitFor(() => expect(mock.instances).toHaveLength(1));
     const first = mock.instances[0];
     const callbacks = first.callbacks as Record<string, (...args: unknown[]) => unknown>;
-    expect(callbacks.polygonCapColor(geography.features[0])).toBe("#493516");
-    expect(callbacks.polygonSideColor()).toBe("#806020");
+    expect(callbacks.polygonCapColor(geography.features[0])).toBe("rgba(73,53,22,0.34)");
+    expect(callbacks.polygonSideColor()).toBe("rgba(226,175,81,0.25)");
     expect(first.callbacks).toHaveProperty("enablePointerInteraction", false);
-    expect(callbacks.pointColor()).toBe("#26A99A");
-    expect(first.callbacks).toHaveProperty("pointAltitude", .04);
+    expect(callbacks.pointColor(geography.centres[0])).toBe("#76b4ff");
+    expect(callbacks.pointColor(geography.countries[0])).toBe("#ffda86");
+    expect(first.callbacks).toHaveProperty("pointAltitude", .011);
     expect(callbacks.pointLabel()).toBe("");
     expect(callbacks.polygonLabel()).toBe("");
     fireEvent.pointerMove(screen.getByTestId("observatory-globe"), { clientX: 100, clientY: 100 });
@@ -59,8 +60,8 @@ describe("Globe.GL integration and geographical recovery", () => {
     expect(tooltip).toHaveTextContent("Brasil"); expect(tooltip).toHaveTextContent("Banco Mundial");
     expect(tooltip.querySelector("img")?.src).toMatch(/data:|\/src\/assets/);
     act(() => { callbacks.onPolygonHover(geography.features[0]); });
-    expect(callbacks.polygonAltitude(geography.features[0])).toBe(.018);
-    expect(callbacks.polygonStrokeColor(geography.features[0])).toBe("#26A99A");
+    expect(callbacks.polygonAltitude(geography.features[0])).toBe(.007);
+    expect(callbacks.polygonStrokeColor(geography.features[0])).toBe("#ffe49b");
     fireEvent.pointerLeave(screen.getByTestId("observatory-globe"));
     expect(first.callbacks).toHaveProperty("enablePointerInteraction", false);
     expect((first.control as { autoRotate: boolean }).autoRotate).toBe(true);
@@ -77,7 +78,7 @@ describe("Globe.GL integration and geographical recovery", () => {
     fireEvent.keyDown(first.canvas as HTMLCanvasElement, { key: "ArrowRight" });
     result.rerender(<GlobeStage {...p} selected="USA" language="en-US" showCentres reducedMotion rotating={false} ref={handle} />);
     expect(mock.instances).toHaveLength(1);
-    expect(callbacks.polygonAltitude(geography.features[1])).toBe(.028);
+    expect(callbacks.polygonAltitude(geography.features[1])).toBe(.009);
     expect(callbacks.polygonAltitude(geography.features[0])).toBe(.004);
     act(() => callbacks.onPolygonHover(geography.features[1]));
     expect(screen.getByRole("tooltip", { hidden: true })).toHaveTextContent("United States");
@@ -131,7 +132,7 @@ describe("Globe.GL integration and geographical recovery", () => {
   });
   it("ignores queued projections after the selected globe host is detached during fallback", async () => {
     const p = props();
-    const result = render(<div className="observatory-workspace"><svg><path ref={p.leaderRef} /></svg><aside ref={p.panelRef} /><GlobeStage {...p} selected="BRA" /></div>);
+    const result = render(<div className="observatory-workspace"><svg><path ref={p.leaderRef} /></svg><GlobeStage {...p} selected="BRA" /></div>);
     await waitFor(() => expect(mock.instances).toHaveLength(1));
     const control = mock.instances[0].control as { addEventListener: ReturnType<typeof vi.fn> };
     const change = control.addEventListener.mock.calls.find(call => call[0] === "change")![1] as () => void;
@@ -154,7 +155,7 @@ describe("Globe.GL integration and geographical recovery", () => {
     Object.assign(view, { lat: 5, lng: -30 }); width = 420;
     act(resize); expect(view).toMatchObject({ lat: -15, lng: -48 });
     act(() => handle.current!.reset()); Object.assign(view, { lat: 0, lng: -40 }); width = 800;
-    act(resize); expect(view).toMatchObject({ lat: 18, lng: -20 });
+    act(resize); expect(view).toMatchObject({ lat: 12, lng: -67 });
     act(() => handle.current!.reset()); Object.assign(view, { lat: 0, lng: -40 });
     act(() => handle.current!.zoom(.85)); width = 420;
     act(resize); expect(view).toMatchObject({ lat: 0, lng: -40 });

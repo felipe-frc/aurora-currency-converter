@@ -60,7 +60,7 @@ describe("country observatory lifecycle", () => {
     await chooseCountry(user, countries, "USA");
     await screen.findByRole("complementary", { name: "Economia de Estados Unidos" });
     expect(screen.getByRole("complementary")).toBe(panel);
-    expect(screen.getByRole("tab", { name: "Fluxos" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: "Perfil do País" })).toHaveAttribute("aria-selected", "true");
     expect(screen.getByTestId("scene")).toBe(scene);
     await user.click(screen.getByRole("button", { name: "Fechar painel econômico" }));
     await waitFor(() => expect(screen.queryByRole("complementary")).not.toBeInTheDocument());
@@ -139,7 +139,7 @@ describe("country observatory lifecycle", () => {
     expect(screen.queryByText("BMFBOVESPA:IBOV")).not.toBeInTheDocument();
     expect(screen.getByText(/Reais por USD/)).toBeInTheDocument();
     const calls = vi.mocked(platformApi.getObservatoryCountry).mock.calls.length;
-    await user.click(screen.getByRole("tab", { name: "Panorama" }));
+    await user.click(screen.getByRole("tab", { name: "Visão Econômica" }));
     await screen.findByText("PIB nominal · histórico anual");
     await user.click(screen.getByRole("tab", { name: "Mercados" }));
     await screen.findByText("USD/BRL", { selector: ".observatory-market-chart div" });
@@ -158,7 +158,7 @@ describe("country observatory lifecycle", () => {
     const user = userEvent.setup(); mount();
     const selector = await screen.findByLabelText("Explorar país ou território");
     await waitFor(() => expect(selector).toBeEnabled()); await chooseCountry(user, selector, "BRA");
-    await user.click(screen.getByRole("tab", { name: "Fluxos" }));
+    await user.click(screen.getByRole("tab", { name: "Perfil do País" }));
     await screen.findByText(/Fluxos agregados por economia/);
     const bars = document.querySelectorAll<HTMLElement>(".observatory-trade-track i");
     expect(bars).toHaveLength(2); expect(bars[0].style.width).toBe("50%");
@@ -182,7 +182,7 @@ describe("country observatory lifecycle", () => {
       const user = userEvent.setup(), rendered = mount();
       const selector = await screen.findByLabelText("Explorar país ou território");
       await waitFor(() => expect(selector).toBeEnabled()); await chooseCountry(user, selector, "BRA");
-      await user.click(screen.getByRole("tab", { name: "Fluxos" }));
+      await user.click(screen.getByRole("tab", { name: "Perfil do País" }));
       await waitFor(() => expect(document.querySelector("[data-indicator=tradeBalance]")).toHaveAttribute("data-sign", sign));
       expect(document.querySelector("[data-indicator=currentAccount]")).toHaveAttribute("data-sign", sign);
       const value = document.querySelector("[data-indicator=tradeBalance] .observatory-metric-value");

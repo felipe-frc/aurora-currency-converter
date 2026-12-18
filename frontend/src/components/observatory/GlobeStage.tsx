@@ -1,9 +1,10 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState, type RefObject } from "react";
 import Globe, { type GlobeInstance } from "globe.gl";
-import { AmbientLight, Color, DirectionalLight, Mesh, MeshPhongMaterial, NoToneMapping, PerspectiveCamera, SRGBColorSpace, Texture } from "three";
+import { AmbientLight, Color, Mesh, NoToneMapping, PerspectiveCamera, SRGBColorSpace, Texture } from "three";
 import type { CountryFeature, ObservatoryCountry, ObservatoryGeography, ObservatorySnapshot } from "@/types/platform";
 import { countryFlagUrl } from "@/data/flags";
-import { AMBER_SCALE, countryBand, countryColor, countryName, countryStroke, indicatorName, observatoryPeriod, observatoryProvider, observatoryUnit, observatoryValue } from "./observatoryFormat";
+import { earthMaterial } from "./earthMaterial";
+import { countryBand, countryColor, countryName, countryStroke, indicatorName, observatoryPeriod, observatoryProvider, observatoryUnit, observatoryValue } from "./observatoryFormat";
 import type { GeographicPoint } from "./observatoryGeography";
 import { fitClippingPlanes, initialTerritories, prepareTerritorialRendering, TERRITORY_ALTITUDES } from "./observatoryRendering";
 import { compareSnapshot } from "./observatoryComparisons";
@@ -12,8 +13,10 @@ export interface GlobeHandle { zoom: (factor: number) => void; reset: () => void
 interface GlobeProps {
   geography: ObservatoryGeography; snapshot?: ObservatorySnapshot; language: string; selected?: string; location?: GeographicPoint;
   active?: boolean; rotating: boolean; showCentres: boolean; reducedMotion: boolean; activeBand?: number; onSelect: (iso3: string) => void;
-  onReady?: () => void; leaderRef: RefObject<SVGPathElement | null>; panelRef: RefObject<HTMLElement | null>;
+  onReady?: () => void; leaderRef: RefObject<SVGPathElement | null>;
 }
+// Catalogue coordinates are point targets, never substitute country polygons.
+const smallTerritories = new Set("BLZ GTM HND SLV NIC CRI PAN LUX AND LIE MCO SGP MDV BTN TLS TTO CYP BRN MNE MKD KOS QAT LBN SWZ ISR JAM".split(" "));
 let presented = false;
 function altitude(width: number, height: number, fov: number) {
   const halfFov = Math.atan(Math.tan(fov * Math.PI / 360) * Math.min(1, Math.max(width, 1) / Math.max(height, 1)));
@@ -29,7 +32,7 @@ export const GlobeStage = forwardRef<GlobeHandle, GlobeProps>(function GlobeStag
   const host = useRef<HTMLDivElement>(null);
   const globe = useRef<GlobeInstance | null>(null);
   const latest = useRef(props);
-  const drawLeader = useRef<() => void>(() => {});
+  const projectionPending = useRef(true);
   const focusView = useRef<(iso3?: string, animate?: boolean) => void>(() => {});
   const focusTarget = useRef<{ lat: number; lng: number; zoomRatio: number; until: number } | null>(null);
   const maximumAltitude = useRef(5.5);
@@ -66,16 +69,20 @@ export const GlobeStage = forwardRef<GlobeHandle, GlobeProps>(function GlobeStag
       const initialCamera = g.camera();
       const initialFov = initialCamera instanceof PerspectiveCamera ? initialCamera.getEffectiveFOV() : 50;
       const { all, facing } = initialTerritories(props.geography.features,
-        latest.current.location?.lat ?? target?.lat ?? 18, latest.current.location?.lng ?? target?.lng ?? -20,
+        latest.current.location?.lat ?? target?.lat ?? 12, latest.current.location?.lng ?? target?.lng ?? -67,
         1 / (1 + altitude(width, height, initialFov)) - 0.12);
       let expectedPolygons = facing.length, complete = facing.length === all.length;
       let geometryIdle: number | undefined;
-      const subdued = AMBER_SCALE.map(color => new Color(color).multiplyScalar(0.3).getStyle());
+      const markers = props.geography.countries.filter(c => !c.hasGeometry || smallTerritories.has(c.iso3));
+      const tint = new Color();
+      const translucent = (color: string, alpha: number) => tint.set(color).getStyle().replace("rgb(", "rgba(").replace(")", "," + alpha + ")");
       const capColor = (f: object) => {
         const iso = (f as CountryFeature).properties.iso3, current = latest.current;
-        if (iso === "ATA") return "#c4d7df"; // Land ice geography; never an economic value.
+        if (iso === current.selected) return "rgba(19,78,206,0.54)";
+        if (iso === "ATA") return "rgba(196,215,223,0.24)"; // Land ice geography; never an economic value.
         const band = countryBand(current.snapshot, iso);
-        return current.activeBand !== undefined && band >= 0 && band !== current.activeBand && iso !== current.selected ? subdued[band] : countryColor(current.snapshot, iso);
+        const opacity = band < 0 ? .13 : current.activeBand === undefined ? .34 : band === current.activeBand ? .63 : .05;
+        return translucent(countryColor(current.snapshot, iso), opacity);
       };
       globe.current = g;
       // Country caps use Globe.GL's unlit material: keep the data scale in sRGB.
@@ -84,22 +91,20 @@ export const GlobeStage = forwardRef<GlobeHandle, GlobeProps>(function GlobeStag
         const renderer = g.renderer(); g.pauseAnimation(); g._destructor(); renderer.dispose(); renderer.forceContextLoss();
         globe.current = null; element.replaceChildren();
         if (latest.current.leaderRef.current?.ownerSVGElement) latest.current.leaderRef.current.ownerSVGElement.style.opacity = "0";
-        drawLeader.current = () => {}; focusView.current = () => {}; focusTarget.current = null;
+        focusView.current = () => {}; focusTarget.current = null;
       };
       dispose = destroyRenderer;
-      const material = new MeshPhongMaterial({ color: "#071727", shininess: 12, specular: "#23435b" });
-      const keyLight = new DirectionalLight("#e1edff", 1.7); keyLight.position.set(-170, 140, 250);
-      const fillLight = new DirectionalLight("#36688b", 0.65); fillLight.position.set(180, -60, -120);
+      const material = earthMaterial(g.renderer(), element);
       g.width(width).height(height).backgroundColor("#00000000").globeMaterial(material)
         .enablePointerInteraction(false)
-        .showAtmosphere(true).atmosphereColor("#C58A24").atmosphereAltitude(0.09)
-        .globeCurvatureResolution(4).polygonCapCurvatureResolution(4)
-        .lights([new AmbientLight("#b9d0e3", 0.7), keyLight, fillLight])
+        .showAtmosphere(true).atmosphereColor("#479cff").atmosphereAltitude(0.044)
+        .globeCurvatureResolution(2).polygonCapCurvatureResolution(width < 768 ? 3.5 : 2)
+        .lights([new AmbientLight(0xffffff, Math.PI)])
         .polygonsData(facing).polygonGeoJsonGeometry("geometry")
         .polygonCapColor(capColor)
-        .polygonSideColor(() => "#806020")
+        .polygonSideColor(() => "rgba(226,175,81,0.25)")
         .polygonAltitude(() => TERRITORY_ALTITUDES.base).polygonsTransitionDuration(latest.current.reducedMotion ? 0 : 350)
-        .pointsData([]).pointColor(() => "#26A99A").pointRadius(0.3).pointAltitude(TERRITORY_ALTITUDES.selected + 0.012).pointResolution(6)
+        .pointsData([]).pointColor(item => "exchange" in item ? "#76b4ff" : "#ffda86").pointRadius(item => "exchange" in item ? .36 : .19).pointAltitude(TERRITORY_ALTITUDES.selected + 0.002).pointResolution(10)
         .pointLat("lat").pointLng("lng")
         .pointLabel(() => "").polygonLabel(() => "")
         .onPointClick(point => latest.current.onSelect((point as { iso3: string }).iso3));
@@ -143,16 +148,17 @@ export const GlobeStage = forwardRef<GlobeHandle, GlobeProps>(function GlobeStag
       const showTooltip = (item: object | null, isPoint = false) => {
         activeTooltip = item; pointTooltip = isPoint;
         if (cancelled || !element.isConnected || !item || !pointerInside) { hideTooltip(); return; }
-        const node = isPoint ? document.createElement("div") : tooltip(item);
-        if (isPoint) { const centre = item as { exchange: string; city: string }; node.className = "observatory-tooltip"; node.textContent = `${centre.exchange} · ${centre.city}`; }
+        const marker = isPoint && !("exchange" in item);
+        const node = marker ? tooltip({ properties: item }) : isPoint ? document.createElement("div") : tooltip(item);
+        if (isPoint && !marker) { const centre = item as { exchange: string; city: string }; node.className = "observatory-tooltip"; node.textContent = `${centre.exchange} · ${centre.city}`; }
         tooltipLayer.replaceChildren(node); tooltipLayer.hidden = false; tooltipLayer.showPopover?.(); positionTooltip();
       };
       let hovered: string | undefined;
       const highlight = () => {
-        g.polygonAltitude(f => { const iso = (f as CountryFeature).properties.iso3; return iso === latest.current.selected ? TERRITORY_ALTITUDES.selected : iso === hovered ? TERRITORY_ALTITUDES.hover : TERRITORY_ALTITUDES.base; })
-          .polygonStrokeColor(f => { const iso = (f as CountryFeature).properties.iso3; return iso === latest.current.selected || iso === hovered ? "#26A99A" : countryStroke(latest.current.snapshot, iso); });
+        g.polygonCapColor(capColor).polygonAltitude(f => { const iso = (f as CountryFeature).properties.iso3; return iso === latest.current.selected ? TERRITORY_ALTITUDES.selected : iso === hovered ? TERRITORY_ALTITUDES.hover : TERRITORY_ALTITUDES.base; })
+          .polygonStrokeColor(f => { const iso = (f as CountryFeature).properties.iso3; return iso === latest.current.selected || iso === hovered ? "#ffe49b" : countryStroke(latest.current.snapshot, iso); });
       };
-      const control = g.controls(); control.autoRotateSpeed = 0.35; control.enablePan = false;
+      const control = g.controls(); control.autoRotateSpeed = 0.57; control.enablePan = false;
       control.enableDamping = true; control.dampingFactor = 0.08;
       const cancelFocus = () => { focusTarget.current = null; };
       control.addEventListener("start", cancelFocus);
@@ -196,8 +202,9 @@ export const GlobeStage = forwardRef<GlobeHandle, GlobeProps>(function GlobeStag
         const country = countries.get(iso3 ?? "");
         const fitted = fitViewport(lastWidth, lastHeight);
         const location = iso3 ? latest.current.location : undefined;
-        const duration = animate && !latest.current.reducedMotion ? 550 : 0;
-        const target = { lat: location?.lat ?? country?.lat ?? 18, lng: location?.lng ?? country?.lng ?? -20, zoomRatio: location ? 0.82 : 1, until: performance.now() + duration };
+        const duration = animate && !latest.current.reducedMotion ? 900 : 0;
+        const small = country && (!country.hasGeometry || smallTerritories.has(country.iso3));
+        const target = { lat: location?.lat ?? country?.lat ?? 12, lng: location?.lng ?? country?.lng ?? -67, zoomRatio: small ? .32 : iso3 ? .89 : 1, until: performance.now() + duration };
         focusTarget.current = target;
         g.pointOfView({ lat: target.lat, lng: target.lng, altitude: Math.max(0.65, fitted * target.zoomRatio) }, duration);
       };
@@ -210,6 +217,12 @@ export const GlobeStage = forwardRef<GlobeHandle, GlobeProps>(function GlobeStag
       scene.onAfterRender = (...args) => {
         previousAfterRender?.apply(scene, args);
         if ((g.renderer().info?.render?.calls ?? 0) < 3) return;
+        // OrbitControls emits change before the camera matrices are committed.
+        // Project once after paint, including instantaneous reduced-motion jumps.
+        if (projectionPending.current) {
+          projectionPending.current = false;
+          if (latest.current.selected || latest.current.leaderRef.current?.ownerSVGElement?.style.opacity === "1") leader();
+        }
         if (complete && element.dataset.complete !== "true") {
           let polygons = 0;
           scene.traverse(object => { if ((object as Mesh & { __globeObjType?: string }).__globeObjType === "polygon") polygons++; });
@@ -248,31 +261,42 @@ export const GlobeStage = forwardRef<GlobeHandle, GlobeProps>(function GlobeStag
       };
       canvas.addEventListener("keydown", key);
       const leader = () => {
-        const path = latest.current.leaderRef.current, panel = latest.current.panelRef.current;
+        const path = latest.current.leaderRef.current;
         const svg = path?.ownerSVGElement, country = countries.get(latest.current.selected ?? ""), workspace = element.closest(".observatory-workspace");
-        if (cancelled || !element.isConnected || !workspace || !path || !svg || !panel || !country) { if (svg) svg.style.opacity = "0"; return; }
+        if (cancelled || !element.isConnected || !workspace || !path || !svg || !country) { if (svg) svg.style.opacity = "0"; return; }
         const origin = latest.current.location ?? country;
         const anchorAltitude = TERRITORY_ALTITUDES.selected + 0.002;
         const point = g.getScreenCoords(origin.lat, origin.lng, anchorAltitude), world = g.getCoords(origin.lat, origin.lng, anchorAltitude), cameraPosition = g.camera().position;
         if (world.x * cameraPosition.x + world.y * cameraPosition.y + world.z * cameraPosition.z <= world.x ** 2 + world.y ** 2 + world.z ** 2) { svg.style.opacity = "0"; return; }
-        const area = workspace.getBoundingClientRect(), box = canvas.getBoundingClientRect(), target = panel.getBoundingClientRect();
+        const area = workspace.getBoundingClientRect(), box = canvas.getBoundingClientRect();
         if (point.x < 0 || point.y < 0 || point.x > box.width || point.y > box.height) { svg.style.opacity = "0"; return; }
-        const header = panel.querySelector(".observatory-panel-header")?.getBoundingClientRect() ?? target;
         const x = box.left - area.left + point.x, y = box.top - area.top + point.y;
-        // The reserved stage defines the layout; the native canvas can still
-        // be settling its CSS dimensions after a zero-duration camera update.
-        const toRight = target.left >= element.getBoundingClientRect().right - 1;
-        const endX = toRight ? target.left - area.left : Math.max(target.left + 28, Math.min(target.right - 28, box.left + point.x)) - area.left;
-        const endY = toRight ? header.top - area.top + header.height / 2 : target.top - area.top;
-        const bend = Math.max(28, (toRight ? endX - x : endY - y) * 0.4);
-        path.setAttribute("d", toRight ? `M${x},${y}C${x + bend},${y} ${endX - bend},${endY} ${endX},${endY}` : `M${x},${y}C${x},${y + bend} ${endX},${endY - bend} ${endX},${endY}`);
-        svg.querySelectorAll("circle").forEach((dot, index) => { dot.setAttribute("cx", String(index ? endX : x)); dot.setAttribute("cy", String(index ? endY : y)); });
+        const label = svg.querySelector("foreignObject");
+        const room = box.width - point.x;
+        const toRight = room >= 190 || room >= point.x - 1;
+        const labelWidth = label?.width.baseVal.value ?? 0;
+        const reach = Math.max(0, Math.min(40, (toRight ? room : point.x) - labelWidth - 4));
+        const endX = x + (toRight ? reach : -reach);
+        const endY = y + (y > 94 ? -60 : 60);
+        path.setAttribute("d", `M${x},${y}L${endX},${endY}`);
+        svg.querySelectorAll("circle").forEach(dot => { dot.setAttribute("cx", String(x)); dot.setAttribute("cy", String(y)); });
+        if (label) {
+          label.style.textAlign = toRight ? "left" : "right";
+          label.setAttribute("x", String(toRight ? endX : endX - labelWidth));
+          label.setAttribute("y", String(endY - 17));
+        }
         svg.style.opacity = "1";
       };
-      drawLeader.current = leader; control.addEventListener("change", leader);
+      const invalidateProjection = () => {
+        if (cancelled) return;
+        if (!element.isConnected) { leader(); return; }
+        projectionPending.current = true;
+      };
+      control.addEventListener("change", invalidateProjection);
       const resize = new ResizeObserver(() => {
         if (cancelled || !element.isConnected) return;
         const nextWidth = element.clientWidth, nextHeight = element.clientHeight;
+        if (!nextWidth || !nextHeight) return;
         if (nextWidth !== lastWidth || nextHeight !== lastHeight) {
           const view = g.pointOfView(), ratio = (view.altitude + 1) / (altitude(lastWidth, lastHeight, fov) + 1);
           g.width(nextWidth).height(nextHeight);
@@ -286,12 +310,11 @@ export const GlobeStage = forwardRef<GlobeHandle, GlobeProps>(function GlobeStag
           }
           lastWidth = nextWidth; lastHeight = nextHeight;
         }
-        leader();
+        invalidateProjection();
       });
       resize.observe(element); resize.observe(canvas);
       const workspace = element.closest(".observatory-workspace");
       if (workspace) resize.observe(workspace);
-      let observedHeader: Element | null = null;
       let visible = true, profileFrame = 0, start = performance.now(), previous = start;
       let frames: number[] = [], level = window.innerWidth < 768 ? 1 : 2, slowWindows = 0, fastWindows = 0, stalledWindows = 0;
       let longTasks = 0;
@@ -341,21 +364,15 @@ export const GlobeStage = forwardRef<GlobeHandle, GlobeProps>(function GlobeStag
       const sync = () => {
         if (cancelled) return;
         const current = latest.current;
-        const header = current.panelRef.current?.querySelector(".observatory-panel-header") ?? null;
-        if (header !== observedHeader) {
-          if (observedHeader) resize.unobserve(observedHeader);
-          if (header) resize.observe(header);
-          observedHeader = header;
-        }
         g.polygonsTransitionDuration(current.reducedMotion ? 0 : 350);
         canvas.setAttribute("aria-label", current.language === "pt-BR" ? "Globo interativo: arraste para rotacionar; use o seletor para explorar países" : "Interactive globe: drag to rotate; use the selector to explore countries");
         control.autoRotate = current.active !== false && current.rotating && !current.selected && !current.reducedMotion && !hovered;
         element.dataset.economicReady = String(!!current.snapshot);
         const colorsChanged = !synced || current.snapshot !== synced.snapshot || current.activeBand !== synced.activeBand;
-        if (colorsChanged) g.polygonCapColor(capColor);
-        if (!synced || current.showCentres !== synced.showCentres) g.pointsData(current.showCentres ? current.geography.centres : []);
+
+        if (!synced || current.showCentres !== synced.showCentres) g.pointsData(current.showCentres ? [...markers, ...current.geography.centres] : markers);
         if (colorsChanged || !synced || current.selected !== synced.selected) highlight();
-        leader();
+        invalidateProjection();
         if (activeTooltip && (colorsChanged || current.language !== synced?.language)) showTooltip(activeTooltip, pointTooltip);
         if (!synced || current.active !== synced.active) rendering();
         synced = current;
@@ -368,7 +385,7 @@ export const GlobeStage = forwardRef<GlobeHandle, GlobeProps>(function GlobeStag
         cancelAnimationFrame(profileFrame); cancelAnimationFrame(readyFrame);
         if (geometryIdle !== undefined) { if (window.cancelIdleCallback) window.cancelIdleCallback(geometryIdle); else window.clearTimeout(geometryIdle); }
         observer?.disconnect(); resize.disconnect(); intersection.disconnect();
-        document.removeEventListener("visibilitychange", rendering); control.removeEventListener("change", leader); control.removeEventListener("start", cancelFocus);
+        document.removeEventListener("visibilitychange", rendering); control.removeEventListener("change", invalidateProjection); control.removeEventListener("start", cancelFocus);
         canvas.removeEventListener("webglcontextlost", lost); canvas.removeEventListener("keydown", key); element.removeEventListener("observatory-sync", sync);
         element.removeEventListener("pointermove", pointerMove, true); element.removeEventListener("pointerdown", pointerMove, true); element.removeEventListener("pointerleave", pointerLeave);
         window.removeEventListener("scroll", hideTooltip, true); window.removeEventListener("resize", hideTooltip); hideTooltip(); tooltipLayer.remove();
@@ -388,7 +405,7 @@ export const GlobeStage = forwardRef<GlobeHandle, GlobeProps>(function GlobeStag
     host.current?.dispatchEvent(new Event("observatory-sync"));
     if (!current) return;
     focusView.current(props.selected);
-    drawLeader.current();
+    projectionPending.current = true;
   }, [props.selected, props.geography, props.reducedMotion, props.location]);
   useEffect(() => { host.current?.dispatchEvent(new Event("observatory-sync")); }, [props.snapshot, props.rotating, props.showCentres, props.language, props.activeBand, props.active]);
 
@@ -398,7 +415,7 @@ export const GlobeStage = forwardRef<GlobeHandle, GlobeProps>(function GlobeStag
       <svg viewBox="0 0 360 180" aria-label={props.language === "pt-BR" ? "Mapa interativo de países" : "Interactive country map"} role="group">
         {props.geography.features.map(feature => {
           const country = props.geography.countries.find(c => c.iso3 === feature.properties.iso3) as ObservatoryCountry;
-          return <path key={feature.properties.iso3} d={mapPath(feature)} fill={feature.properties.iso3 === "ATA" ? "#c4d7df" : countryColor(props.snapshot, feature.properties.iso3)} opacity={props.activeBand !== undefined && countryBand(props.snapshot, feature.properties.iso3) !== props.activeBand && props.selected !== feature.properties.iso3 ? 0.3 : 1} stroke={props.selected === feature.properties.iso3 ? "#26A99A" : countryStroke(props.snapshot, feature.properties.iso3)} strokeWidth={0.3} role="button" tabIndex={0} aria-label={countryName(country, props.language)} onClick={() => props.onSelect(feature.properties.iso3)} onKeyDown={event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); props.onSelect(feature.properties.iso3); } }}><title>{countryName(country, props.language)} · {observatoryValue(props.snapshot?.values[feature.properties.iso3], props.language)}</title></path>;
+          return <path key={feature.properties.iso3} d={mapPath(feature)} fill={feature.properties.iso3 === "ATA" ? "#c4d7df" : countryColor(props.snapshot, feature.properties.iso3)} opacity={props.activeBand !== undefined && countryBand(props.snapshot, feature.properties.iso3) !== props.activeBand && props.selected !== feature.properties.iso3 ? 0.3 : 1} stroke={props.selected === feature.properties.iso3 ? "#ffe49b" : countryStroke(props.snapshot, feature.properties.iso3)} strokeWidth={0.3} role="button" tabIndex={0} aria-label={countryName(country, props.language)} onClick={() => props.onSelect(feature.properties.iso3)} onKeyDown={event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); props.onSelect(feature.properties.iso3); } }}><title>{countryName(country, props.language)} · {observatoryValue(props.snapshot?.values[feature.properties.iso3], props.language)}</title></path>;
         })}
       </svg>
     </div>

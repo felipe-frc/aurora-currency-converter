@@ -122,7 +122,7 @@ test.describe("Deterministic observatory failures and GPU lifecycle", () => {
     });
     await page.goto("/"); await chooseCountry(page, "BRA");
     const pending = page.waitForRequest("**/embed-widget-advanced-chart.js");
-    await page.getByRole("tab", { name: "Mercados" }).click();
+    await page.getByRole("tab", { name: "Mercados", exact: true }).click();
     const host = page.locator(".observatory-panel .tradingview-widget-container");
     await host.scrollIntoViewIfNeeded(); await pending; release();
     await expect(page.frameLocator(".observatory-panel .tradingview-widget-container > iframe").getByText("Chart transport fixture")).toBeVisible();
@@ -135,7 +135,7 @@ test.describe("Deterministic observatory failures and GPU lifecycle", () => {
     await page.route("**/embed-widget-advanced-chart.js", async route => { await late; await route.fulfill({ contentType: "text/javascript", body: "document.currentScript.parentElement.replaceChildren(document.createElement('iframe'));" }).catch(() => {}); });
     await chooseCountry(page, "BRA");
     const lateRequest = page.waitForRequest("**/embed-widget-advanced-chart.js");
-    await page.getByRole("tab", { name: "Mercados" }).click();
+    await page.getByRole("tab", { name: "Mercados", exact: true }).click();
     await host.scrollIntoViewIfNeeded(); await lateRequest;
     await page.getByRole("link", { name: "Economia", exact: true }).click(); releaseLate();
     await page.waitForTimeout(200);
@@ -179,25 +179,30 @@ test.describe("Deterministic observatory failures and GPU lifecycle", () => {
       }).toBe(true);
       expect(layout.scrollWidth).toBeLessThanOrEqual(width);
       expect(await page.locator(".observatory-panel-body").evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
-      expect(await page.locator(".observatory-scale-labels").evaluate(el => [...el.children].every(child => child.scrollWidth <= child.clientWidth + 1 && getComputedStyle(child).whiteSpace === "nowrap"))).toBe(true);
-      if (width >= 1000) expect(await page.locator(".observatory-metric-grid").evaluate(el => getComputedStyle(el).gridTemplateColumns.split(" ").length)).toBe(2);
+      expect(await page.locator(".observatory-scale-labels").evaluate(el => [...el.children].every(child => child.scrollWidth <= child.clientWidth + 1 && child.scrollHeight <= child.clientHeight + 1))).toBe(true);
+      await expect(page.locator(".country-highlights .observatory-metric").first()).toBeVisible();
       expect(layout.ticker.top).toBeGreaterThanOrEqual(layout.panel.bottom);
-      expect(layout.visual.left >= layout.side.right - 1 || layout.visual.top >= layout.side.bottom).toBe(true);
+      if (width >= 1000) expect(layout.visual.left).toBeGreaterThanOrEqual(layout.side.right - 1);
       if (width >= 1000) {
         expect(layout.height).toBeLessThanOrEqual(height + 2);
         expect(layout.visual.right).toBeLessThanOrEqual(layout.panel.left);
         const tabsTop = (await page.locator(".observatory-tabs").boundingBox())!.y;
         await page.locator(".observatory-panel-body").evaluate(el => { el.scrollTop = el.scrollHeight; });
         expect((await page.locator(".observatory-tabs").boundingBox())!.y).toBeCloseTo(tabsTop);
-      } else if (width < 760) expect(layout.visual.top).toBeGreaterThanOrEqual(layout.side.bottom);
-      await expect.poll(() => page.evaluate(() => {
-        const path = document.querySelector<SVGPathElement>(".observatory-leader path")!;
-        const svg = path.ownerSVGElement!, panel = document.querySelector(".observatory-panel")!.getBoundingClientRect();
-        const header = document.querySelector(".observatory-panel-header")!.getBoundingClientRect();
-        if (!path.getAttribute("d") || svg.style.opacity !== "1") return false;
-        const end = path.getPointAtLength(path.getTotalLength()), area = svg.getBoundingClientRect();
-        return innerWidth >= 1000 ? Math.abs(end.x + area.left - panel.left) < 1 && Math.abs(end.y + area.top - (header.top + header.height / 2)) < 1 : Math.abs(end.y + area.top - panel.top) < 1;
-      })).toBe(true);
+        await expect.poll(() => page.evaluate(() => {
+          const path = document.querySelector<SVGPathElement>(".observatory-leader path")!;
+          const svg = path.ownerSVGElement!;
+          if (!path.getAttribute("d") || svg.style.opacity !== "1") return false;
+          const label = svg.querySelector("foreignObject > span")!.getBoundingClientRect();
+          const end = path.getPointAtLength(path.getTotalLength());
+          const area = svg.getBoundingClientRect();
+          const x = end.x + area.left, y = end.y + area.top;
+          return Math.min(Math.abs(x - label.left), Math.abs(x - label.right)) < 2 && y > label.top && y < label.bottom;
+        })).toBe(true);
+      } else {
+        expect(layout.visual.bottom).toBeLessThanOrEqual(layout.panel.top);
+        if (width < 900) await expect(page.locator(".observatory-leader")).toBeHidden();
+      }
     }
     expect(errors).toEqual([]);
   });

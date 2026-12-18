@@ -35,15 +35,15 @@ export interface RegionalSample {
 const comparisons = new WeakMap<ObservatorySnapshot, SnapshotComparison>();
 const distributions = new WeakMap<ObservatorySnapshot, RegionalSample>();
 const regionColors: Record<string, string> = {
-  "East Asia & Pacific": "#4DA3E5",
-  "Europe & Central Asia": "#26A99A",
-  "Latin America & Caribbean": "#E5AB36",
-  "Latin America": "#E5AB36",
-  "Middle East & North Africa": "#E28A47",
-  "Middle East, North Africa, Afghanistan & Pakistan": "#E28A47",
-  "North America": "#E57471",
-  "South Asia": "#73B977",
-  "Sub-Saharan Africa": "#A4B963",
+  "East Asia & Pacific": "#539EFF",
+  "Europe & Central Asia": "#2563EB",
+  "Latin America & Caribbean": "#D4A85E",
+  "Latin America": "#D4A85E",
+  "Middle East & North Africa": "#B07936",
+  "Middle East, North Africa, Afghanistan & Pakistan": "#B07936",
+  "North America": "#B8BDC5",
+  "South Asia": "#79BBCE",
+  "Sub-Saharan Africa": "#F6D997",
 };
 function decimal(raw: string): { coefficient: bigint; scale: number } | undefined {
   if (!/^-?\d+(?:\.\d+)?$/.test(raw) || !Number.isFinite(Number(raw))) return;

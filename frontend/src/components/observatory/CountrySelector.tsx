@@ -3,14 +3,12 @@ import { createPortal } from "react-dom";
 import { Check, ChevronDown, Search } from "lucide-react";
 import { FlagImage } from "@/components/currency/FlagImage";
 import type { ObservatoryCountry } from "@/types/platform";
-import { countryName } from "./observatoryFormat";
+import { countryName, filterCountries } from "./observatoryFormat";
 
 interface Props {
   countries: ObservatoryCountry[]; selected?: string; language: string; disabled: boolean;
   triggerRef: RefObject<HTMLButtonElement | null>; onSelect: (iso3: string) => void;
 }
-const searchable = (text: string) => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase();
-
 /** Local catalogue combobox: one transient top-layer menu, no provider search. */
 export function CountrySelector({ countries, selected, language, disabled, triggerRef, onSelect }: Props) {
   const [open, setOpen] = useState(false), [query, setQuery] = useState(""), [active, setActive] = useState(0);
@@ -19,7 +17,7 @@ export function CountrySelector({ countries, selected, language, disabled, trigg
   const list = useRef<HTMLDivElement>(null), popup = useRef<HTMLDivElement>(null), input = useRef<HTMLInputElement>(null), id = useId();
   const isPt = language === "pt-BR", label = isPt ? "Explorar país ou território" : "Explore a country or territory";
   const sorted = useMemo(() => [...countries].sort((a, b) => countryName(a, language).localeCompare(countryName(b, language), language)), [countries, language]);
-  const options = useMemo(() => { const needle = searchable(query); return sorted.filter(c => searchable(`${countryName(c, language)} ${c.iso3} ${c.iso2}`).includes(needle)); }, [sorted, language, query]);
+  const options = useMemo(() => filterCountries(sorted, query, language), [sorted, query, language]);
   const current = countries.find(c => c.iso3 === selected);
   const dismiss = (focus = false) => { setOpen(false); if (focus) triggerRef.current?.focus({ preventScroll: true }); };
   const choose = (iso3: string) => { dismiss(true); onSelect(iso3); };

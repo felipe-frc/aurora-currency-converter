@@ -22,8 +22,21 @@ export function scaleLimits(snapshot: ObservatorySnapshot): [number, number] {
   if (snapshot.indicator.scale === "linear") { min = Math.min(0, min); max = Math.max(0, max); }
   return [min, max];
 }
+export const ZERO_COLOR = "#b8bdc5";
+const SIGNED_SCALE = ["#af493e", "#c67a58", "#c6a991", "#92b5dc", "#528ad2", "#245bbc"];
+const GROWTH_SCALE = ["#c03d39", "#e57654", "#edb263", "#b3c466", "#55b477", "#12974d"];
+export function economicScale(snapshot?: ObservatorySnapshot) {
+  if (!snapshot || snapshot.indicator.scale !== "linear") return AMBER_SCALE;
+  if (snapshot.indicator.id === "growth" && diverges(snapshot)) return GROWTH_SCALE;
+  return Number(snapshot.minValue) < 0 ? SIGNED_SCALE : AMBER_SCALE;
+}
+export function diverges(snapshot: ObservatorySnapshot) {
+  const [low, high] = scaleLimits(snapshot);
+  return low < 0 && high > 0 && snapshot.indicator.scale === "linear";
+}
 export function scaleValue(snapshot: ObservatorySnapshot, ratio: number): number {
   const [min, max] = scaleLimits(snapshot);
+  if (diverges(snapshot)) return (ratio < .5 ? -min : max) * (2 * ratio - 1);
   return snapshot.indicator.scale === "log" && min > 0 && max > 0
     ? 10 ** (Math.log10(min) + ratio * (Math.log10(max) - Math.log10(min))) : min + ratio * (max - min);
 }
@@ -32,17 +45,19 @@ export function countryBand(snapshot: ObservatorySnapshot | undefined, iso3: str
   if (!snapshot || !raw || !Number.isFinite(Number(raw.value))) return -1;
   const value = Number(raw.value);
   const [min, max] = scaleLimits(snapshot);
-  const ratio = snapshot.indicator.scale === "log" && min > 0 && max > 0 && value > 0
+  if (value === 0 && diverges(snapshot)) return 6;
+  const ratio = diverges(snapshot) ? .5 + value / (2 * (value < 0 ? -min : max)) : snapshot.indicator.scale === "log" && min > 0 && max > 0 && value > 0
     ? (Math.log10(value) - Math.log10(min)) / (Math.log10(max) - Math.log10(min) || 1)
     : (value - min) / (max - min || 1);
   return Math.max(0, Math.min(5, Math.floor(ratio * 6)));
 }
 export function countryColor(snapshot: ObservatorySnapshot | undefined, iso3: string): string {
-  return AMBER_SCALE[countryBand(snapshot, iso3)] ?? MISSING_COLOR;
+  const band = countryBand(snapshot, iso3);
+  return band === 6 ? ZERO_COLOR : economicScale(snapshot)[band] ?? MISSING_COLOR;
 }
 export function countryStroke(snapshot: ObservatorySnapshot | undefined, iso3: string): string {
   const color = countryColor(snapshot, iso3);
-  return color === MISSING_COLOR ? "#84919B" : AMBER_SCALE.indexOf(color) < 2 ? "#B9A06B" : "#45351F";
+  return color === MISSING_COLOR ? "#c6a66e" : AMBER_SCALE.indexOf(color) < 2 ? "#efc677" : "#ffd58a";
 }
 export function observatoryPeriod(period: string | null, language: string): string {
   if (!period) return "";
@@ -85,4 +100,21 @@ export function observatoryMethodology(id: string, original: string, language: s
     policyRate: "Definições nacionais de taxa monetária do BIS; membros da zona do euro utilizam a série comum D.XM. Tradução não oficial do BIS, sem endosso implícito.",
   };
   return language === "pt-BR" ? pt[id] ?? original : original;
+}
+
+const searchable = (text: string) => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase();
+
+export function filterCountries(countries: ObservatoryCountry[], query: string, language: string) {
+  const needle = searchable(query.trim());
+  if (!needle) return countries;
+  // An exact ISO code or name must win over substrings (PAN also matches Espanha).
+  const exact: ObservatoryCountry[] = [], prefixes: ObservatoryCountry[] = [], partial: ObservatoryCountry[] = [];
+  for (const country of countries) {
+    const terms = [country.iso3, country.iso2, countryName(country, language),
+      language === "pt-BR" ? country.nameEn : country.namePt].filter(Boolean).map(searchable);
+    if (terms.includes(needle)) exact.push(country);
+    else if (terms.some(term => term.startsWith(needle))) prefixes.push(country);
+    else if (terms.some(term => term.includes(needle))) partial.push(country);
+  }
+  return [...exact, ...prefixes, ...partial];
 }
