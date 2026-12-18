@@ -59,5 +59,13 @@ describe("GA4 analytics and Consent Mode v2", () => {
     expect(pageViews).toHaveLength(2);
     expect((pageViews[0] as unknown[])[2]).toMatchObject({ page_path: "/calculators" });
     expect((pageViews[1] as unknown[])[2]).toMatchObject({ page_path: "/economics" });
+
+    document.cookie = "_ga=GA1.1.123456.789; path=/";
+    syncGa4Consent(false);
+    const consentUpdates = (window.dataLayer ?? []).filter(
+      (entry) => Array.isArray(entry) && entry[0] === "consent" && entry[1] === "update"
+    );
+    expect(consentUpdates.length).toBeGreaterThanOrEqual(2);
+    expect(document.cookie).not.toContain("_ga=");
   });
 });

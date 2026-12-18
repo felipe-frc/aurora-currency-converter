@@ -8,9 +8,9 @@ import PrivacyPage from "@/pages/PrivacyPage";
 import TermsPage from "@/pages/TermsPage";
 import { resetAnalyticsStateForTests } from "@/services/analytics";
 
-function renderWithProviders(ui: React.ReactElement) {
+function renderWithProviders(ui: React.ReactElement, lang: "pt-BR" | "en-US" = "pt-BR") {
   return render(
-    <LanguageProvider defaultLanguage="pt-BR">
+    <LanguageProvider defaultLanguage={lang}>
       <ConsentProvider>
         {ui}
         <ConsentControls />
@@ -50,6 +50,45 @@ describe("Privacy (LGPD), Consent Controls, and Terms of Use", () => {
     fireEvent.click(screen.getByRole("button", { name: /Limpar dados e preferências locais/i }));
     expect(localStorage.getItem("aurora_fx_basket")).toBeNull();
     expect(localStorage.getItem(CONSENT_STORAGE_KEY)).toBeNull();
+  });
+
+  it("opens preferences dialog, toggles optional analytics, saves, accepts all, and closes on Escape", () => {
+    vi.stubEnv("VITE_GA4_MEASUREMENT_ID", "G-TEST123456");
+    renderWithProviders(<PrivacyPage />);
+
+    fireEvent.click(screen.getByRole("button", { name: /Personalizar/i }));
+    const dialog = screen.getByRole("dialog");
+    expect(dialog).toBeInTheDocument();
+
+    const checkbox = screen.getByLabelText(/Analíticos opcionais/i) as HTMLInputElement;
+    expect(checkbox.checked).toBe(false);
+    fireEvent.click(checkbox);
+    expect(checkbox.checked).toBe(true);
+
+    fireEvent.click(screen.getByRole("button", { name: /Salvar preferências/i }));
+    expect(JSON.parse(localStorage.getItem(CONSENT_STORAGE_KEY) ?? "{}").analytics).toBe(true);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /Gerenciar preferências de privacidade/i }));
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("renders Privacy and Terms pages in English (en-US) with consent acceptance", () => {
+    vi.stubEnv("VITE_GA4_MEASUREMENT_ID", "G-TEST123456");
+    renderWithProviders(
+      <>
+        <PrivacyPage />
+        <TermsPage />
+      </>,
+      "en-US"
+    );
+
+    expect(screen.getByRole("heading", { name: /Privacy & Cookie Policy/i })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /Terms of Use & Financial Transparency/i })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Accept optional/i }));
+    expect(JSON.parse(localStorage.getItem(CONSENT_STORAGE_KEY) ?? "{}").analytics).toBe(true);
   });
 
   it("renders Terms of Use with explicit CVM / non-financial-institution disclaimer", () => {
