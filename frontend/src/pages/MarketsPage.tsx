@@ -1,10 +1,9 @@
-import { useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { ArrowUpDown, ExternalLink, Info, Search } from "lucide-react";
-import { Link, useRoute } from "wouter";
 import { FinancialSeriesChart } from "@/components/charts/FinancialSeriesChart";
+import { FlagImage } from "@/components/currency/FlagImage";
+import { PageHeader } from "@/components/portal/PageHeader";
 import {
   BackendUnavailableBanner,
+  EmptyCard,
   ErrorCard,
   FavoriteToggleButton,
   LoadingCard,
@@ -24,7 +23,12 @@ import {
   formatCryptoPrice,
   formatMoney,
   formatPercent,
+  formatUtcDate,
 } from "@/utils/financialFormatters";
+import { useQuery } from "@tanstack/react-query";
+import { ArrowUpDown, ExternalLink, Info, ChartNoAxesCombined as PageIcon, Search } from "lucide-react";
+import { useMemo, useState } from "react";
+import { Link, useRoute } from "wouter";
 
 const MARKET_TABS = [
   { slug: "br-equities" as const, key: "brEquities" as const, defaultSymbol: "BMFBOVESPA:PETR4" },
@@ -33,7 +37,10 @@ const MARKET_TABS = [
   { slug: "crypto" as const, key: "crypto" as const, defaultSymbol: "BINANCE:BTCUSDT" },
 ];
 
-const US_SYMBOLS = ["AAPL", "MSFT", "NVDA", "AMZN", "GOOGL", "META", "JPM", "TSLA", "V", "BRK-B"];
+const US_SYMBOLS: Readonly<Record<string, string>> = {
+  AAPL: "NASDAQ:AAPL", MSFT: "NASDAQ:MSFT", NVDA: "NASDAQ:NVDA", AMZN: "NASDAQ:AMZN", GOOGL: "NASDAQ:GOOGL",
+  META: "NASDAQ:META", JPM: "NYSE:JPM", TSLA: "NASDAQ:TSLA", V: "NYSE:V", "BRK-B": "NYSE:BRK.B",
+};
 const US_CIKS: Record<string, string> = {
   AAPL: "0000320193",
   MSFT: "0000789019",
@@ -64,13 +71,14 @@ export default function MarketsPage() {
   const backendEnabled = isPlatformBackendConfigured();
   const { isFavorite, toggleFavorite } = usePortalFavorites();
 
+  const initialSymbol = new URLSearchParams(window.location.search).get("symbol");
   const [secSymbol, setSecSymbol] = useState("AAPL");
   const [cvmQuery, setCvmQuery] = useState("PETROBRAS");
   const [selectedCvmCode, setSelectedCvmCode] = useState("9512");
   const [cryptoFilter, setCryptoFilter] = useState("");
   const [cryptoSort, setCryptoSort] = useState<CryptoSortKey>("marketCap");
   const [cryptoSortAsc, setCryptoSortAsc] = useState(false);
-  const [selectedCrypto, setSelectedCrypto] = useState<string | null>("BTC");
+  const [selectedCrypto, setSelectedCrypto] = useState<string | null>(initialSymbol || "BTC");
   const [cryptoDays, setCryptoDays] = useState<30 | 90 | 365>(30);
   const [nowMs] = useState(() => Date.now());
 
@@ -78,6 +86,7 @@ export default function MarketsPage() {
   const cryptoFrom = new Date(nowMs - cryptoDays * 86400_000).toISOString().slice(0, 10);
 
   const activeTab = MARKET_TABS.find((m) => m.slug === category) ?? MARKET_TABS[0];
+  const chartSymbol = category === "br-equities" ? "BMFBOVESPA:IBOV" : category === "global-equities" ? US_SYMBOLS[secSymbol] : category === "crypto" && selectedCrypto ? `BINANCE:${selectedCrypto}USDT` : activeTab.defaultSymbol;
 
   const query = useQuery({
     queryKey: ["markets", category],
@@ -115,11 +124,11 @@ export default function MarketsPage() {
     const q = cryptoFilter.trim().toLowerCase();
     const filtered = q
       ? items.filter(
-          (a) =>
-            a.symbol.toLowerCase().includes(q) ||
-            a.name.toLowerCase().includes(q) ||
-            a.canonicalId.toLowerCase().includes(q)
-        )
+        (a) =>
+          a.symbol.toLowerCase().includes(q) ||
+          a.name.toLowerCase().includes(q) ||
+          a.canonicalId.toLowerCase().includes(q)
+      )
       : items;
 
     return [...filtered].sort((a, b) => {
@@ -151,22 +160,19 @@ export default function MarketsPage() {
       : formatCompactCurrency(val, "USD", language);
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight text-foreground">{t.markets.title}</h1>
-        <p className="mt-1 text-sm text-muted-foreground">{t.markets.subtitle}</p>
-      </div>
+    <div className="intelligence-page page-markets">
+      <PageHeader title={t.nav[activeTab.key]} description={t.markets.subtitle} eyebrow={t.markets.title} icon={PageIcon} />
 
-      <div className="flex flex-wrap gap-2">
+      <div className="module-tabs">
         {MARKET_TABS.map((item) => (
           <Link
             key={item.slug}
             href={`/markets/${item.slug}`}
-            className={`rounded-xl px-3.5 py-2 text-xs font-semibold transition-colors ${
-              category === item.slug
+            aria-current={category === item.slug ? "page" : undefined}
+            className={`rounded-xl px-3.5 py-2 text-xs font-semibold transition-colors ${category === item.slug
                 ? "bg-primary text-primary-foreground"
                 : "border border-border/60 bg-card/70 text-muted-foreground hover:text-foreground"
-            }`}
+              }`}
           >
             {t.nav[item.key]}
           </Link>
@@ -198,9 +204,15 @@ export default function MarketsPage() {
           )}
         </div>
       )}
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div className="market-workspace">
+        <section className="market-chart-region">
+          <h2 className="market-chart-caption">{category === "br-equities" ? isPt ? "Referência da bolsa · Ibovespa" : "Exchange reference · Ibovespa" : category === "global-equities" ? secSymbol : t.nav[activeTab.key]}
+            {chartSymbol && <small>{chartSymbol}</small>}
+          </h2>
+          {chartSymbol ? <TradingViewAdvancedChart key={`${category}:${chartSymbol}`} symbol={chartSymbol} height={440} solid /> : <EmptyCard message={isPt ? "Símbolo de gráfico não verificado para esta empresa. Os dados regulatórios continuam disponíveis abaixo." : "No verified chart symbol for this company. Regulatory data remains available below."} />}
+          {category === "br-equities" && <p className="market-methodology">{isPt ? "O cadastro CVM não fornece correspondência universal com tickers. Este gráfico representa a bolsa, e não a companhia selecionada nos dados contábeis." : "The CVM registry does not provide a universal ticker mapping. This chart represents the exchange, not the company selected in the filings below."}</p>}
+        </section>
         <TradingViewMarketOverview category={category} />
-        <TradingViewAdvancedChart symbol={activeTab.defaultSymbol} height={440} />
       </div>
 
       {/* Accurate, non-misleading scope disclosure for TradingView-powered categories */}
@@ -230,10 +242,11 @@ export default function MarketsPage() {
         <div className="space-y-6">
           {/* CVM Dados Abertos (Brazil listed companies + official DFP/ITR fundamentals) */}
           {category === "br-equities" && (
-            <section className="space-y-4 rounded-2xl border border-border/60 bg-card/70 p-5 backdrop-blur-md">
+            <section className="space-y-4 rounded-xl border border-border bg-card p-5">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <h2 className="text-base font-bold text-foreground">
+                  <h2 className="flex items-center gap-2 text-base font-bold text-foreground">
+                    <FlagImage countryCode="BR" original decorative />
                     {isPt
                       ? "Companhias Abertas & Fundamentos Contábeis — CVM (DFP / ITR)"
                       : "Brazilian Listed Companies & Official Accounting Filings — CVM (DFP / ITR)"}
@@ -251,7 +264,7 @@ export default function MarketsPage() {
                     value={cvmQuery}
                     onChange={(e) => setCvmQuery(e.target.value)}
                     placeholder={isPt ? "Filtrar razão social, setor ou CNPJ..." : "Filter company, sector, or CNPJ..."}
-                    className="rounded-lg border border-border bg-background py-1.5 pl-8 pr-3 text-xs"
+                    className="control-input pl-9"
                   />
                 </div>
               </div>
@@ -280,9 +293,8 @@ export default function MarketsPage() {
                           <tr
                             key={`${c.cvmCode}-${c.cnpj}`}
                             onClick={() => setSelectedCvmCode(c.cvmCode)}
-                            className={`cursor-pointer transition-colors ${
-                              isSelected ? "bg-primary/10" : "hover:bg-accent/30"
-                            }`}
+                            className={`cursor-pointer transition-colors ${isSelected ? "bg-primary/10" : "hover:bg-accent/30"
+                              }`}
                           >
                             <td className="py-2 pr-3 font-mono">{c.cvmCode}</td>
                             <td className="py-2 pr-3 font-semibold text-foreground">{c.legalName}</td>
@@ -432,29 +444,29 @@ export default function MarketsPage() {
 
           {/* SEC EDGAR Company Facts XBRL (US equities fundamentals) */}
           {category === "global-equities" && (
-            <section className="space-y-4 rounded-2xl border border-border/60 bg-card/70 p-5 backdrop-blur-md">
+            <section className="space-y-4 rounded-xl border border-border bg-card p-5">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <h2 className="text-base font-bold text-foreground">
+                  <h2 className="flex items-center gap-2 text-base font-bold text-foreground">
+                    <FlagImage countryCode="US" original decorative />
                     {isPt ? "Fundamentos Oficiais EUA — SEC EDGAR (XBRL)" : "US Official Fundamentals — SEC EDGAR (XBRL)"}
                   </h2>
                   <p className="text-xs text-muted-foreground">
                     {isPt
-                      ? "Dados contábeis reais (10-K/10-Q) diretamente da SEC, sem múltiplos dependentes de preço não licenciado."
-                      : "Real accounting filings (10-K/10-Q) directly from SEC EDGAR, without unlicensed price-dependent ratios."}
+                      ? "Escopo: emissores registrados na SEC dos Estados Unidos (10-K/10-Q) — não representa todos os mercados acionários mundiais. Sem múltiplos dependentes de preço não licenciado."
+                      : "Scope: U.S. SEC-registered issuers only (10-K/10-Q) — does not represent all global equity markets. No unlicensed price-dependent multiples."}
                   </p>
                 </div>
                 <div className="flex flex-wrap gap-1.5">
-                  {US_SYMBOLS.map((sym) => (
+                  {Object.keys(US_SYMBOLS).map((sym) => (
                     <button
                       key={sym}
                       type="button"
                       onClick={() => setSecSymbol(sym)}
-                      className={`rounded-lg px-2.5 py-1 text-xs font-semibold ${
-                        secSymbol === sym
+                      className={`rounded-lg px-2.5 py-1 text-xs font-semibold ${secSymbol === sym
                           ? "bg-primary text-primary-foreground"
                           : "border border-border bg-background text-muted-foreground hover:text-foreground"
-                      }`}
+                        }`}
                     >
                       {sym}
                     </button>
@@ -465,7 +477,7 @@ export default function MarketsPage() {
               {secQuery.isLoading ? (
                 <LoadingCard label={isPt ? "Consultando XBRL oficial na SEC EDGAR..." : "Querying official SEC EDGAR XBRL..."} />
               ) : secQuery.error ? (
-                <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 text-xs text-foreground space-y-2">
+                <div className="rounded-xl border border-warning/40 bg-warning/10 p-4 text-xs text-foreground space-y-2">
                   <p className="font-semibold">
                     {isPt
                       ? `Consulta automatizada SEC EDGAR temporariamente indisponível para ${secSymbol}.`
@@ -484,7 +496,7 @@ export default function MarketsPage() {
                     <button
                       type="button"
                       onClick={() => secQuery.refetch()}
-                      className="rounded-lg border border-border bg-background px-2.5 py-1 text-xs font-medium hover:bg-accent"
+                      className="action-button"
                     >
                       {isPt ? "Tentar novamente" : "Retry"}
                     </button>
@@ -593,12 +605,12 @@ export default function MarketsPage() {
                         value={cryptoFilter}
                         onChange={(e) => setCryptoFilter(e.target.value)}
                         placeholder={isPt ? "Filtrar criptoativo..." : "Filter crypto asset..."}
-                        className="rounded-lg border border-border bg-background py-1.5 pl-8 pr-3 text-xs"
+                        className="control-input pl-9"
                       />
                     </div>
                   </div>
 
-                  <div className="overflow-x-auto rounded-2xl border border-border/60 bg-card/70 backdrop-blur-md">
+                  <div className="overflow-x-auto rounded-xl border border-border bg-card">
                     <table className="w-full text-left text-xs">
                       <thead className="border-b border-border/60 text-muted-foreground">
                         <tr>
@@ -636,9 +648,8 @@ export default function MarketsPage() {
                             <tr
                               key={asset.canonicalId}
                               onClick={() => setSelectedCrypto(asset.symbol)}
-                              className={`cursor-pointer transition-colors ${
-                                isSelected ? "bg-primary/10" : "hover:bg-accent/30"
-                              }`}
+                              className={`cursor-pointer transition-colors ${isSelected ? "bg-primary/10" : "hover:bg-accent/30"
+                                }`}
                             >
                               <td className="px-4 py-3">
                                 <p className="font-semibold text-foreground">{asset.symbol}</p>
@@ -648,15 +659,14 @@ export default function MarketsPage() {
                                 {formatCryptoPrice(asset.price, asset.tradingCurrency, language)}
                               </td>
                               <td
-                                className={`px-4 py-3 font-mono tabular-nums font-medium ${
-                                  !hasChange
+                                className={`px-4 py-3 font-mono tabular-nums font-medium ${!hasChange
                                     ? "text-muted-foreground"
                                     : changeVal > 0
-                                      ? "text-emerald-500"
+                                      ? "text-positive"
                                       : changeVal < 0
                                         ? "text-destructive"
                                         : "text-muted-foreground"
-                                }`}
+                                  }`}
                               >
                                 {hasChange
                                   ? formatPercent(asset.changePercent, language, 2, true)
@@ -669,9 +679,9 @@ export default function MarketsPage() {
                                 {formatCompactCurrency(asset.marketCap, asset.tradingCurrency, language)}
                               </td>
                               <td className="px-4 py-3 font-mono text-[11px] text-muted-foreground">
-                                <span>{asset.quoteTimestamp.slice(0, 10)}</span>
+                                <span>{formatUtcDate(asset.quoteTimestamp, language, "medium")}</span>
                                 {asset.validityState === "stale" && (
-                                  <span className="ml-1.5 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-sans text-amber-600 dark:text-amber-400">
+                                  <span className="ml-1.5 rounded bg-warning/15 px-1.5 py-0.5 text-[10px] font-sans text-warning">
                                     {isPt ? "Defasado" : "Stale"}
                                   </span>
                                 )}
@@ -686,7 +696,7 @@ export default function MarketsPage() {
                                       symbol: asset.symbol,
                                       name: asset.name,
                                       assetClass: asset.assetClass,
-                                      route: `/markets/${category}`,
+                                      route: `/markets/${category}?symbol=${encodeURIComponent(asset.symbol)}`,
                                     })
                                   }
                                 />
@@ -713,31 +723,32 @@ export default function MarketsPage() {
                               key={days}
                               type="button"
                               onClick={() => setCryptoDays(days)}
-                              className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors ${
-                                cryptoDays === days
+                              className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors ${cryptoDays === days
                                   ? "bg-primary text-primary-foreground"
                                   : "border border-border bg-card text-muted-foreground hover:text-foreground"
-                              }`}
+                                }`}
                             >
                               {days}D
                             </button>
                           ))}
                         </div>
                       </div>
-                      {cryptoDetailQuery.isLoading ? (
+                      {cryptoDetailQuery.isFetching && cryptoDetailQuery.data?.quote?.symbol !== selectedCrypto ? (
                         <LoadingCard label={isPt ? "Carregando série histórica diária..." : "Loading daily historical series..."} />
                       ) : cryptoDetailQuery.error ? (
                         <ErrorCard
                           message={(cryptoDetailQuery.error as Error).message}
                           onRetry={() => cryptoDetailQuery.refetch()}
                         />
-                      ) : cryptoDetailQuery.data && cryptoDetailQuery.data.history.length > 0 ? (
+                      ) : cryptoDetailQuery.data && cryptoDetailQuery.data.quote?.symbol === selectedCrypto && cryptoDetailQuery.data.history.length > 0 ? (
                         <FinancialSeriesChart
+                          solid
                           title={
                             isPt
                               ? `${selectedCrypto} — Histórico Diário ${cryptoDays}D (USD · Coin Metrics)`
                               : `${selectedCrypto} — ${cryptoDays}D Daily History (USD · Coin Metrics)`
                           }
+                          seriesLabel={isPt ? "Preço de referência (USD)" : "Reference price (USD)"}
                           points={cryptoDetailQuery.data.history.map((b) => ({
                             time: b.timestamp.slice(0, 10),
                             value: Number(b.close),
@@ -747,6 +758,8 @@ export default function MarketsPage() {
                               ? "Preço de referência diário em USD (1d UTC · Coin Metrics Community API · CC BY-NC 4.0)"
                               : "Daily USD reference price (1d UTC · Coin Metrics Community API · CC BY-NC 4.0)"
                           }
+
+
                         />
                       ) : null}
                     </div>

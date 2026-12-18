@@ -111,6 +111,41 @@ export function formatNumber(
   }).format(value);
 }
 
+export function getAdaptiveRatePrecision(
+  raw: string | number | null | undefined
+): { min: number; max: number } {
+  const value = toNumber(raw);
+  if (value === null || value === 0) return { min: 4, max: 4 };
+  const abs = Math.abs(value);
+  if (abs >= 100) return { min: 2, max: 4 };
+  if (abs >= 1) return { min: 4, max: 4 };
+  if (abs >= 0.01) return { min: 4, max: 6 };
+  if (abs >= 0.0001) return { min: 6, max: 8 };
+  return { min: 8, max: 8 };
+}
+
+export function formatExchangeRate(
+  raw: string | number | null | undefined,
+  language: string = "pt-BR"
+): string {
+  const value = toNumber(raw);
+  if (value === null) return "—";
+  const { min, max } = getAdaptiveRatePrecision(value);
+  return formatNumber(value, language, min, max);
+}
+
+export function formatUtcDate(
+  raw: string | null | undefined,
+  language: string = "pt-BR",
+  dateStyle: "short" | "medium" = "medium"
+): string {
+  if (!raw) return "—";
+  const normalized = /^\d{4}-\d{2}-\d{2}$/.test(raw) ? `${raw}T00:00:00Z` : raw;
+  const parsed = new Date(normalized);
+  if (Number.isNaN(parsed.getTime())) return "—";
+  return new Intl.DateTimeFormat(toLocale(language), { dateStyle, timeZone: "UTC" }).format(parsed);
+}
+
 export function formatPercent(
   raw: string | number | null | undefined,
   language: string = "pt-BR",

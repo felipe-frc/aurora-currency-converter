@@ -1,5 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
-import { ExternalLink, ShieldCheck } from "lucide-react";
+import { PageHeader } from "@/components/portal/PageHeader";
 import {
   BackendUnavailableBanner,
   ErrorCard,
@@ -11,6 +10,8 @@ import {
   localizeProviderConfigState,
   localizeProviderHealthStatus,
 } from "@/utils/financialFormatters";
+import { useQuery } from "@tanstack/react-query";
+import { ExternalLink, ShieldCheck as PageIcon } from "lucide-react";
 
 export default function SourcesPage() {
   const { language } = useLanguage();
@@ -26,10 +27,10 @@ export default function SourcesPage() {
   const healthBadgeStyle = (health?: string) => {
     switch (health) {
       case "Operational":
-        return "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400";
+        return "bg-emerald-500/15 text-positive";
       case "PartiallyOperational":
       case "StaleData":
-        return "bg-amber-500/15 text-amber-600 dark:text-amber-400";
+        return "bg-warning/15 text-warning";
       case "TemporarilyUnavailable":
       case "RateLimitReached":
         return "bg-destructive/15 text-destructive";
@@ -74,18 +75,12 @@ export default function SourcesPage() {
   };
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="flex items-center gap-2 text-2xl font-bold tracking-tight text-foreground">
-          <ShieldCheck className="h-6 w-6 text-primary" />
-          {isPt ? "Fontes de Dados, Licenças e Metodologia" : "Data Sources, Licensing & Methodology"}
-        </h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          {isPt
-            ? "Governança transparente diferenciando estado de configuração, saúde operacional real (baseada em evidências de ingestão), licenças, limites e restrições."
-            : "Transparent governance separating configuration state from live operational health (grounded in real ingestion evidence), licenses, rate limits, and constraints."}
-        </p>
-      </div>
+    <div className="intelligence-page page-sources">
+      <PageHeader title={isPt ? "Fontes de Dados, Licenças e Metodologia" : "Data Sources, Licensing & Methodology"} description={isPt ? "A origem de cada número, com transparência." : "The origin of every number, transparently."} eyebrow={isPt ? "Transparência & governança" : "Transparency & governance"} icon={PageIcon}><p className="mt-1 text-sm text-muted-foreground">
+        {isPt
+          ? "Governança transparente diferenciando estado de configuração, saúde operacional real (baseada em evidências de ingestão), licenças, limites e restrições."
+          : "Transparent governance separating configuration state from live operational health (grounded in real ingestion evidence), licenses, rate limits, and constraints."}
+      </p></PageHeader>
 
       {!backendEnabled ? (
         <BackendUnavailableBanner />
@@ -94,14 +89,14 @@ export default function SourcesPage() {
       ) : providersQuery.error ? (
         <ErrorCard message={(providersQuery.error as Error).message} onRetry={() => providersQuery.refetch()} />
       ) : (
-        <div className="grid gap-4 md:grid-cols-2">
+        <div className="provider-register">
           {(providersQuery.data ?? []).map((p) => {
             const configState = p.configurationState ?? (p.operationalState === "Active" ? "Enabled" : p.operationalState);
             const healthStatus = p.healthStatus ?? "NotYetValidated";
             return (
               <article
                 key={p.slug}
-                className="rounded-2xl border border-border/60 bg-card/70 p-5 text-xs backdrop-blur-md"
+                className="financial-surface provider-record"
               >
                 <div className="flex items-start justify-between gap-2">
                   <div>
@@ -171,7 +166,7 @@ export default function SourcesPage() {
                   </div>
 
                   {(p.knownLimitation || p.unavailabilityReason) && (
-                    <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-2 text-foreground">
+                    <div className="rounded-lg border border-warning/30 bg-warning/10 p-2 text-foreground">
                       {p.knownLimitation || p.unavailabilityReason}
                     </div>
                   )}
@@ -194,12 +189,17 @@ export default function SourcesPage() {
         </div>
       )}
       <p className="text-xs text-muted-foreground">
-        {isPt ? "Recursos visuais: " : "Visual assets: "}
-        <a className="portal-section-link" href="https://github.com/twitter/twemoji" target="_blank" rel="noreferrer">Twemoji 14.0.2</a>
-        {" © Twitter and contributors · "}
-        <a className="portal-section-link" href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC-BY 4.0</a>
-        {isPt ? " (recorte circular). Fonte IBM Plex Sans: SIL OFL 1.1." : " (circular crop). IBM Plex Sans font: SIL OFL 1.1."}
+        {isPt ? "Recursos visuais e gráficos: " : "Visual and charting assets: "}
+        <a className="portal-section-link" href="https://github.com/hampusborgos/country-flags" target="_blank" rel="noreferrer">hampusborgos/country-flags</a>
+        {isPt
+          ? " (domínio público / Wikimedia Commons, proporções originais). Fontes Inter e Manrope: SIL OFL 1.1. Gráficos: TradingView Lightweight Charts (Apache 2.0). Ícones: Lucide (ISC)."
+          : " (public domain / Wikimedia Commons, original proportions). Inter and Manrope fonts: SIL OFL 1.1. Charts: TradingView Lightweight Charts (Apache 2.0). Icons: Lucide (ISC)."}
       </p>
+      <section className="financial-surface space-y-2 text-sm">
+        <h2>Meridian Earth</h2>
+        <p>{isPt ? "Superfície e luzes noturnas" : "Terrain and night lights"} · NASA Earth Observatory · <a className="portal-section-link" href="https://science.nasa.gov/earth/earth-observatory/blue-marble/">Blue Marble (2004)</a> · <a className="portal-section-link" href="https://science.nasa.gov/earth/earth-observatory/earth-at-night/maps/">Black Marble (2016)</a> · <a className="portal-section-link" href="https://www.nasa.gov/nasa-brand-center/images-and-media/">NASA Media Usage Guidelines</a></p>
+        <p>{isPt ? "Luzes urbanas e iluminação solar são referências visuais, sem significado econômico. Fronteiras generalizadas do Natural Earth 1:110m. Pontos auxiliam a seleção de pequenos territórios." : "Urban lights and sunlight are visual context only. Generalized Natural Earth 1:110m boundaries. Points assist small territory selection."}</p>
+      </section>
     </div>
   );
 }

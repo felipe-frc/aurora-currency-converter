@@ -178,7 +178,7 @@ export function TradingViewTickerTape({ fitContent = false, ready = true }: { fi
     {
       symbols: [
         { proName: "BMFBOVESPA:IBOV", title: "Ibovespa (B3)" },
-        { proName: "FOREXCOM:SPXUSD", title: "S&P 500 (Ref. CFD)" },
+        { proName: "FOREXCOM:SPX500", title: "S&P 500 (Ref. CFD)" },
         { proName: "FOREXCOM:NSXUSD", title: "Nasdaq 100 (Ref. CFD)" },
         { proName: "FOREXCOM:DJI", title: "Dow Jones (Ref. CFD)" },
         { proName: "FX_IDC:USDBRL", title: "USD/BRL (Indicativo)" },
@@ -211,7 +211,6 @@ export function TradingViewTickerTape({ fitContent = false, ready = true }: { fi
 export function TradingViewAdvancedChart({
   symbol,
   height = 420,
-  solid = false,
   isolated = false,
   embedded = false,
   unavailable = false,
@@ -248,6 +247,8 @@ export function TradingViewAdvancedChart({
       interval: "D",
       timezone: isPt ? "America/Sao_Paulo" : "Etc/UTC",
       theme: theme === "dark" ? "dark" : "light",
+      backgroundColor: theme === "dark" ? "#101826" : "#FFFFFF",
+      gridColor: theme === "dark" ? "rgba(148, 163, 184, 0.12)" : "rgba(15, 23, 42, 0.08)",
       style: "1",
       locale: isPt ? "br" : "en",
       allow_symbol_change: !embedded,
@@ -259,7 +260,7 @@ export function TradingViewAdvancedChart({
   );
 
   return (
-    <div data-symbol={symbol} className={embedded ? "observatory-embedded-chart observatory-market-embed" : solid ? "min-w-0 rounded-xl border border-border bg-card p-3" : "overflow-hidden rounded-2xl border border-border/60 bg-card/60 p-3 backdrop-blur-md"}>
+    <div data-symbol={symbol} className={embedded ? "observatory-embedded-chart observatory-market-embed" : "financial-surface widget-surface"}>
       {embedded && (state !== "ready" || blocked) && <p className="observatory-widget-state" role="status">{blocked ? marketName ? isPt ? `${marketName}: indisponível para incorporação no TradingView.` : `${marketName}: embedding unavailable on TradingView.` : isPt ? "Índice verificado indisponível para esta economia." : "No verified index available for this economy." : state === "unavailable" ? isPt ? "Gráfico temporariamente indisponível." : "Chart temporarily unavailable." : isPt ? "Carregando gráfico oficial…" : "Loading official chart…"}</p>}
       <div ref={ref} className="tradingview-widget-container" style={{ minHeight: `${height}px` }} />
       <p className={`${embedded ? "mt-2.5" : "mt-1.5"} text-right text-[10px] text-muted-foreground`}>
@@ -344,7 +345,7 @@ export function TradingViewMarketOverview({
       {
         title: isPt ? "Referências Indicativas (CFD)" : "Indicative References (CFD)",
         symbols: [
-          { s: "FOREXCOM:SPXUSD", d: "S&P 500 (Ref. CFD FOREXCOM)" },
+          { s: "FOREXCOM:SPX500", d: "S&P 500 (Ref. CFD FOREXCOM)" },
           { s: "FOREXCOM:NSXUSD", d: "Nasdaq 100 (Ref. CFD FOREXCOM)" },
           { s: "FOREXCOM:DJI", d: "Dow Jones (Ref. CFD FOREXCOM)" },
           { s: "FOREXCOM:UKXGBP", d: "FTSE 100 (Ref. CFD FOREXCOM)" },
@@ -376,14 +377,16 @@ export function TradingViewMarketOverview({
       locale: isPt ? "br" : "en",
       width: "100%",
       height: 440,
-      isTransparent: true,
+      isTransparent: false,
+      plotLineColorGrowing: "#007F73",
+      plotLineColorFalling: "#E57669",
       showSymbolLogo: true,
       tabs: tabMap[category],
     }
   );
 
   return (
-    <div className="overflow-hidden rounded-2xl border border-border/60 bg-card/60 p-3 backdrop-blur-md">
+    <div className="financial-surface widget-surface">
       <div ref={ref} className="tradingview-widget-container" style={{ minHeight: "440px" }} />
       <p className="mt-1.5 text-right text-[10px] text-muted-foreground">
         {isPt

@@ -221,6 +221,7 @@ test.describe("Aurora FX 3.0 — Live Full-Stack Financial Homologation (Real Do
     await expect(page.getByText(/Operacional/i).first()).toBeVisible();
 
     // 13. Global search: finds accent-insensitive query and navigates
+    await page.locator('[data-toggle="search"]').click();
     const search = page.getByRole("searchbox").first();
     await search.fill("Petroleo");
     await expect(page.getByRole("region", { name: "Resultados da pesquisa" })).toBeVisible({ timeout: 15_000 });
@@ -288,7 +289,7 @@ test.describe("Aurora FX 3.0 — Live Full-Stack Financial Homologation (Real Do
     await expect(panel.getByText("PIB nominal · histórico anual", { exact: true })).toBeVisible({ timeout: 15_000 });
     await expect(panel.locator(".observatory-metric-lead")).toContainText("WorldBank");
     await panel.evaluate(el => { el.setAttribute("data-persistence", "same-panel"); });
-    await page.getByRole("tab", { name: "Fluxos" }).click();
+    await page.getByRole("tab", { name: "Perfil do País" }).click();
     await expect(panel).toContainText("Investimento direto");
     await expect(panel).toContainText("reservas são estoques");
     await selector.click();
@@ -296,8 +297,8 @@ test.describe("Aurora FX 3.0 — Live Full-Stack Financial Homologation (Real Do
     await page.keyboard.press("Enter");
     await expect(panel.getByRole("heading", { name: "Estados Unidos", exact: true })).toBeVisible();
     await expect(panel).toHaveAttribute("data-persistence", "same-panel");
-    await expect(page.getByRole("tab", { name: "Fluxos" })).toHaveAttribute("aria-selected", "true");
-    await page.getByRole("tab", { name: "Panorama" }).click();
+    await expect(page.getByRole("tab", { name: "Perfil do País" })).toHaveAttribute("aria-selected", "true");
+    await page.getByRole("tab", { name: "Visão Econômica" }).click();
     await expect(panel).toContainText("PIB per capita");
     expect(await panel.innerText()).not.toMatch(/NaN|Infinity|undefined/);
     if (process.env.AURORA_E2E_CAPTURE === "1") await page.screenshot({ path: testInfo.outputPath("observatory-country.png"), fullPage: true });
