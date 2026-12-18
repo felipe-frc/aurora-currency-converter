@@ -3,7 +3,10 @@ using System.Text;
 using System.Text.Json;
 using Aurora.Application.Abstractions;
 using Aurora.Application.Observatory;
+using Aurora.Domain.Assets;
 using Aurora.Domain.Common;
+using Aurora.Domain.MarketData;
+using Aurora.Domain.ValueObjects;
 using Aurora.Infrastructure.Observability;
 using Aurora.Infrastructure.Providers;
 using Xunit;
@@ -93,6 +96,59 @@ public sealed class ObservatoryTests
         var row = Assert.Single(rates);
         Assert.Equal(5.12345678m, row.Rate); Assert.Equal(0, row.ReferenceTimestamp.Hour);
         Assert.Equal(ObservatoryCatalog.FxProvider, row.Provider);
+    }
+
+    [Fact]
+    public async Task ObservatoryCountryMarkets_PaginatesBeyondFirst250FxRowsToReturnLatestRateAndFullHistory()
+    {
+        var start = new DateTimeOffset(2025, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        var allRates = Enumerable.Range(0, 260)
+            .Select(i => new ExchangeRate(
+                new CurrencyPair(new("USD"), new("BRL")),
+                5.00m + i * 0.001m,
+                start.AddDays(i),
+                start.AddDays(i),
+                ObservatoryCatalog.FxProvider,
+                DataGranularity.Daily))
+            .ToArray();
+
+        var service = new ObservatoryService(new PaginatedFxStoreStub(allRates), new PassThroughCache());
+        var panel = await service.GetCountryAsync("BRA", "markets", CancellationToken.None);
+
+        var brl = Assert.Single(panel.Fx);
+        Assert.Equal("BRL", brl.Currency);
+        Assert.Equal(260, brl.History.Count);
+        Assert.Equal("5.259", brl.Rate);
+        Assert.Equal(DateOnly.FromDateTime(start.AddDays(259).UtcDateTime), brl.ReferenceDate);
+    }
+
+    private sealed class PassThroughCache : IFinancialCache
+    {
+        public Task<T> GetOrCreateAsync<T>(string key, TimeSpan ttl, Func<CancellationToken, Task<T>> factory, CancellationToken cancellationToken) where T : class
+            => factory(cancellationToken);
+        public Task RemoveAsync(string key, CancellationToken cancellationToken) => Task.CompletedTask;
+    }
+
+    private sealed class PaginatedFxStoreStub(IReadOnlyList<ExchangeRate> rates) : IFinancialDataStore
+    {
+        public Task<(IReadOnlyList<ExchangeRate> Items, int TotalCount)> GetHistoricalRatesPageAsync(
+            CurrencyPair pair, DateOnly fromDate, DateOnly toDate, int page, int pageSize, string? preferredProvider, CancellationToken cancellationToken)
+        {
+            var pageItems = rates.Skip((page - 1) * pageSize).Take(pageSize).ToArray();
+            return Task.FromResult<(IReadOnlyList<ExchangeRate>, int)>((pageItems, rates.Count));
+        }
+
+        public Task<IReadOnlyList<EconomicIndicatorObservation>> GetLatestEconomicIndicatorsAsync(CancellationToken cancellationToken)
+            => Task.FromResult<IReadOnlyList<EconomicIndicatorObservation>>([]);
+        public Task<IReadOnlyList<CurrencyMetadata>> GetActiveCurrenciesAsync(CancellationToken cancellationToken) => throw new NotImplementedException();
+        public Task<IReadOnlyList<ExchangeRate>> GetLatestRatesForBaseAsync(CurrencyCode baseCurrency, IReadOnlyCollection<CurrencyCode>? quoteCurrencies, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public Task<ExchangeRate?> GetLatestPairRateAsync(CurrencyPair pair, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public Task<(DateOnly? MinDate, DateOnly? MaxDate, int Count)> GetHistoricalRateCoverageAsync(CurrencyPair pair, DateOnly fromDate, DateOnly toDate, string? preferredProvider, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public Task<int> UpsertExchangeRatesAsync(IReadOnlyCollection<ExchangeRate> r, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public Task<(IReadOnlyList<EconomicIndicatorObservation> Items, int TotalCount)> GetEconomicHistoryPageAsync(string indicatorCode, DateOnly fromDate, DateOnly toDate, int page, int pageSize, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public Task<(DateOnly? MinDate, DateOnly? MaxDate, int Count)> GetEconomicHistoryCoverageAsync(string indicatorCode, DateOnly fromDate, DateOnly toDate, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public Task<int> UpsertEconomicObservationsAsync(IReadOnlyCollection<EconomicIndicatorObservation> observations, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public Task<bool> TryExecuteWithIngestionLeaseAsync(string jobKey, string providerSlug, Func<CancellationToken, Task<int>> ingestionWork, CancellationToken cancellationToken) => throw new NotImplementedException();
     }
     private static HttpClient Client(Func<HttpRequestMessage, HttpResponseMessage> respond) => new(new Handler(respond)) { BaseAddress = new Uri("https://example.invalid/") };
     private static HttpResponseMessage Json(string body) => new(HttpStatusCode.OK) { Content = new StringContent(body, Encoding.UTF8, "application/json") };

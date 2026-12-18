@@ -63,11 +63,20 @@ public sealed class ObservatoryService(IFinancialDataStore store, IFinancialCach
                 foreach (var currency in country.Currencies.Where(c => c != "USD"))
                 {
                     var pair = new CurrencyPair(new("USD"), new(currency));
-                    var (items, _) = await store.GetHistoricalRatesPageAsync(pair, today.AddYears(-3), today, 1, 250, ObservatoryCatalog.FxProvider, token);
+                    const int pageSize = 250;
+                    const int maxPages = 10;
+                    var allItems = new List<ExchangeRate>();
+                    for (var page = 1; page <= maxPages; page++)
+                    {
+                        var (pageItems, totalCount) = await store.GetHistoricalRatesPageAsync(pair, today.AddYears(-3), today, page, pageSize, ObservatoryCatalog.FxProvider, token);
+                        if (pageItems.Count == 0) break;
+                        allItems.AddRange(pageItems);
+                        if (allItems.Count >= totalCount || pageItems.Count < pageSize) break;
+                    }
                     // The shared store deliberately falls back when a preferred provider is absent.
                     // This view promises ECB-only reference data, so a different provenance is unavailable here.
-                    items = items.Where(r => r.Provider == ObservatoryCatalog.FxProvider).ToArray();
-                    if (items.Count == 0) continue;
+                    var items = allItems.Where(r => r.Provider == ObservatoryCatalog.FxProvider).ToArray();
+                    if (items.Length == 0) continue;
                     var latest = items.MaxBy(r => r.ReferenceTimestamp)!;
                     fx.Add(new(currency, Decimal(latest.Rate), DateOnly.FromDateTime(latest.ReferenceTimestamp.UtcDateTime), latest.IngestedAtUtc,
                         latest.Provider, $"{currency}/USD", "daily reference / monthly history", DateTimeOffset.UtcNow - latest.IngestedAtUtc > TimeSpan.FromHours(36),
