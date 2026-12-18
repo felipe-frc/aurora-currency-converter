@@ -1,6 +1,6 @@
 import { useLanguage } from "@/contexts/useLanguage";
 import { useTheme } from "@/contexts/useTheme";
-import { Settings } from "lucide-react";
+import { Moon, Sun } from "lucide-react";
 
 export function ThemeToggle() {
   const { theme, toggleTheme } = useTheme();
@@ -17,7 +17,7 @@ export function ThemeToggle() {
       aria-label={label}
       title={label}
     >
-      <Settings size={22} aria-hidden="true" />
+      {isDark ? <Moon size={19} fill="currentColor" /> : <Sun size={19} />}
     </button>
   );
 }

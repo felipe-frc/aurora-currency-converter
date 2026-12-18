@@ -8,7 +8,7 @@ const Card = React.forwardRef<HTMLDivElement, CardProps>(
     return (
       <div
         ref={ref}
-        className={cn("rounded-xl border border-white/10", className)}
+        className={cn("financial-surface", className)}
         {...props}
       />
     );

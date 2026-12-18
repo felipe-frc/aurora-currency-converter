@@ -2,7 +2,6 @@ export type PortalLanguage = "pt-BR" | "en-US";
 
 export const portalTranslations = {
   "pt-BR": {
-    brandSubtitle: "Inteligência Financeira",
     nav: {
       overview: "Visão Geral",
       fx: "Câmbio",
@@ -21,7 +20,7 @@ export const portalTranslations = {
     searchEmpty: "Nenhum ativo encontrado para esta busca.",
     backendOfflineTitle: "Backend analítico não conectado neste ambiente",
     backendOfflineBody:
-      "Defina VITE_PLATFORM_API_URL apontando para a Aurora.Api (ex.: http://localhost:8080) para consultar séries oficiais, calendário, commodities e calculadoras decimais no backend.",
+      "Defina VITE_PLATFORM_API_URL apontando para a API Meridian (ex.: http://localhost:8080) para consultar séries oficiais, calendário, commodities e calculadoras decimais no backend.",
     unavailableTitle: "Módulo indisponível por governança de provedor",
     sourceLabel: "Fonte",
     updatedLabel: "Atualizado",
@@ -94,7 +93,6 @@ export const portalTranslations = {
     },
   },
   "en-US": {
-    brandSubtitle: "Financial Intelligence",
     nav: {
       overview: "Overview",
       fx: "FX & Rates",
@@ -113,7 +111,7 @@ export const portalTranslations = {
     searchEmpty: "No matching assets found.",
     backendOfflineTitle: "Analytical backend not connected in this environment",
     backendOfflineBody:
-      "Set VITE_PLATFORM_API_URL pointing to Aurora.Api (e.g. http://localhost:8080) to load official series, calendar, commodities, and decimal calculators.",
+      "Set VITE_PLATFORM_API_URL pointing to API Meridian (e.g. http://localhost:8080) to load official series, calendar, commodities, and decimal calculators.",
     unavailableTitle: "Module unavailable due to provider governance",
     sourceLabel: "Source",
     updatedLabel: "Updated",

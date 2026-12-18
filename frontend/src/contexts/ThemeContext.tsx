@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useLayoutEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import {
   THEME_STORAGE_KEY,
@@ -33,7 +33,7 @@ export function ThemeProvider({
     getStoredTheme(defaultTheme)
   );
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const root = document.documentElement;
 
     root.classList.remove("dark", "light");

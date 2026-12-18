@@ -13,7 +13,7 @@ const SelectTrigger = React.forwardRef<
   <SelectPrimitive.Trigger
     ref={ref}
     className={cn(
-      !unstyled && "flex h-11 w-full items-center justify-between rounded-md border border-white/20 px-3 py-2 text-sm text-white outline-none focus:ring-2 focus:ring-cyan-400",
+      !unstyled && "flex h-11 w-full items-center justify-between rounded-md border border-border px-3 py-2 text-sm text-foreground outline-none focus:ring-2 focus:ring-ring",
       className
     )}
     {...props}
@@ -44,23 +44,23 @@ const SelectContent = React.forwardRef<
     },
     ref
   ) => (
-  <SelectPrimitive.Portal>
-    <SelectPrimitive.Content
-      ref={ref}
-      position={position}
-      className={cn(
-        "z-50 min-w-[8rem] overflow-hidden rounded-md border border-white/20 bg-slate-900 text-white shadow-lg",
-        className
-      )}
-      {...props}
-    >
-      <div className={scrollAreaClassName}>
-        <SelectPrimitive.Viewport className={cn("p-1", viewportClassName)}>
-          {children}
-        </SelectPrimitive.Viewport>
-      </div>
-    </SelectPrimitive.Content>
-  </SelectPrimitive.Portal>
+    <SelectPrimitive.Portal>
+      <SelectPrimitive.Content
+        ref={ref}
+        position={position}
+        className={cn(
+          "z-50 min-w-[8rem] overflow-hidden rounded-md border border-border bg-popover text-foreground shadow-lg",
+          className
+        )}
+        {...props}
+      >
+        <div className={scrollAreaClassName}>
+          <SelectPrimitive.Viewport className={cn("p-1", viewportClassName)}>
+            {children}
+          </SelectPrimitive.Viewport>
+        </div>
+      </SelectPrimitive.Content>
+    </SelectPrimitive.Portal>
   )
 );
 SelectContent.displayName = SelectPrimitive.Content.displayName;
@@ -72,7 +72,7 @@ const SelectItem = React.forwardRef<
   <SelectPrimitive.Item
     ref={ref}
     className={cn(
-      "relative flex cursor-pointer select-none items-center rounded-sm py-2 pl-8 pr-2 text-sm outline-none hover:bg-white/10 focus:bg-white/10",
+      "relative flex cursor-pointer select-none items-center rounded-sm py-2 pl-8 pr-2 text-sm outline-none hover:bg-muted focus:bg-muted",
       className
     )}
     {...props}
