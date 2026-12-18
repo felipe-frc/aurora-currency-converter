@@ -133,7 +133,7 @@ describe("platformApi HTTP client", () => {
     });
   });
 
-  it("paginates all pages for getAllEconomicHistory and getAllHistoricalRates", async () => {
+  it("paginates all pages for getAllEconomicHistory, getAllHistoricalRates and getAllCommodityHistory", async () => {
     vi.stubEnv("VITE_PLATFORM_API_URL", "http://localhost:8080");
     const fetchMock = vi.fn().mockImplementation(async (url: string) => {
       const page = url.includes("page=2") ? 2 : 1;
@@ -150,16 +150,33 @@ describe("platformApi HTTP client", () => {
             totalItems: 250,
             points: [{ referenceDate: page === 1 ? "2025-01-01" : "2026-01-01", value: "13.25" }],
           }
-        : {
-            base: "USD",
-            quote: "BRL",
-            provider: "BCB/PTAX",
-            granularity: "daily",
-            page,
-            pageSize: 200,
-            totalItems: 250,
-            points: [{ referenceDate: page === 1 ? "2025-01-01" : "2026-01-01", rate: "5.50" }],
-          };
+        : url.includes("/commodities/history")
+          ? {
+              code: "EIA_BRENT_SPOT",
+              canonicalId: "CMDTY:EU:BRENT_SPOT",
+              names: { "pt-BR": "Petróleo Brent" },
+              category: "Energy",
+              unit: "USD/barril",
+              currency: "USD",
+              priceType: "Spot",
+              frequency: "daily",
+              provider: "EIA Open Data v2",
+              attribution: "Source: U.S. Energy Information Administration (EIA)",
+              page,
+              pageSize: 200,
+              totalItems: 250,
+              points: [{ referenceDate: page === 1 ? "2025-01-01" : "2026-12-15", value: "83.33" }],
+            }
+          : {
+              base: "USD",
+              quote: "BRL",
+              provider: "BCB/PTAX",
+              granularity: "daily",
+              page,
+              pageSize: 200,
+              totalItems: 250,
+              points: [{ referenceDate: page === 1 ? "2025-01-01" : "2026-01-01", rate: "5.50" }],
+            };
       return new Response(JSON.stringify(body), {
         status: 200,
         headers: { "Content-Type": "application/json" },
@@ -173,6 +190,10 @@ describe("platformApi HTTP client", () => {
 
     const fx = await mod.platformApi.getAllHistoricalRates("USD", "BRL", "2025-01-01", "2026-01-01");
     expect(fx.points).toHaveLength(2);
-    expect(fetchMock).toHaveBeenCalledTimes(4);
+
+    const commodity = await mod.platformApi.getAllCommodityHistory("EIA_BRENT_SPOT", "2024-01-01", "2026-12-18");
+    expect(commodity.points).toHaveLength(2);
+    expect(commodity.points[1].referenceDate).toBe("2026-12-15");
+    expect(fetchMock).toHaveBeenCalledTimes(6);
   });
 });

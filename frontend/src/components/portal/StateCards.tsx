@@ -10,9 +10,9 @@ export function LoadingCard({ label }: { label?: string }) {
     <div
       role="status"
       aria-live="polite"
-      className="flex items-center justify-center gap-3 rounded-2xl border border-border/60 bg-card/60 p-8 text-muted-foreground backdrop-blur-md"
+      className="state-card state-loading"
     >
-      <Loader2 className="h-5 w-5 animate-spin text-primary" />
+      <Loader2 className="h-5 w-5 animate-spin text-primary" aria-hidden="true" />
       <span className="text-sm font-medium">{label ?? (isPt ? "Carregando..." : "Loading...")}</span>
     </div>
   );
@@ -24,7 +24,7 @@ export function ErrorCard({ message, onRetry }: { message: string; onRetry?: () 
   return (
     <div
       role="alert"
-      className="flex flex-col gap-3 rounded-2xl border border-destructive/40 bg-destructive/10 p-5 text-sm text-foreground"
+      className="state-card state-error"
     >
       <div className="flex items-center gap-2 font-semibold text-destructive">
         <AlertTriangle className="h-4 w-4 shrink-0" />
@@ -34,7 +34,7 @@ export function ErrorCard({ message, onRetry }: { message: string; onRetry?: () 
         <button
           type="button"
           onClick={onRetry}
-          className="w-fit rounded-lg border border-border bg-background/70 px-3 py-1.5 text-xs font-medium hover:bg-accent"
+          className="action-button"
         >
           {isPt ? "Tentar novamente" : "Retry"}
         </button>
@@ -45,7 +45,7 @@ export function ErrorCard({ message, onRetry }: { message: string; onRetry?: () 
 
 export function EmptyCard({ message }: { message: string }) {
   return (
-    <div className="flex items-center gap-3 rounded-2xl border border-border/60 bg-card/50 p-6 text-sm text-muted-foreground">
+    <div className="state-card state-empty">
       <Info className="h-4 w-4 shrink-0 text-primary" />
       <span>{message}</span>
     </div>
@@ -58,9 +58,9 @@ export function BackendUnavailableBanner() {
   return (
     <div
       role="status"
-      className="rounded-2xl border border-amber-500/40 bg-amber-500/10 p-5 text-sm text-foreground"
+      className="state-card state-notice"
     >
-      <div className="mb-1 flex items-center gap-2 font-semibold text-amber-600 dark:text-amber-400">
+      <div className="mb-1 flex items-center gap-2 font-semibold text-warning">
         <Database className="h-4 w-4 shrink-0" />
         <span>{t.backendOfflineTitle}</span>
       </div>
@@ -80,8 +80,8 @@ export function ProviderUnavailableCard({
   const t = getPortalCopy(language);
 
   return (
-    <div className="rounded-2xl border border-amber-500/40 bg-card/70 p-6 backdrop-blur-md">
-      <div className="mb-2 flex items-center gap-2 text-base font-semibold text-amber-600 dark:text-amber-400">
+    <div className="rounded-xl border border-warning/40 bg-card p-6">
+      <div className="mb-2 flex items-center gap-2 text-base font-semibold text-warning">
         <ShieldAlert className="h-5 w-5 shrink-0" />
         <span>{t.unavailableTitle}</span>
       </div>
@@ -128,12 +128,13 @@ export function ProvenanceBar({
   const formattedTime = timestamp
     ? new Date(timestamp).toLocaleString(language === "pt-BR" ? "pt-BR" : "en-US")
     : null;
+  const cleanSource = (attribution || provider).replace(/^(?:Fonte|Source)\s*:\s*/i, "").trim();
 
   return (
-    <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
+    <div className="provenance-bar">
       <span className="inline-flex items-center gap-1 rounded-full border border-border/60 bg-background/60 px-2.5 py-0.5">
         <Database className="h-3 w-3 text-primary" />
-        <strong>{t.sourceLabel}:</strong> {attribution || provider}
+        <strong>{t.sourceLabel}:</strong> {cleanSource}
       </span>
       {formattedTime && (
         <span className="inline-flex items-center gap-1">
@@ -142,7 +143,7 @@ export function ProvenanceBar({
         </span>
       )}
       {isStale && (
-        <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/15 px-2.5 py-0.5 font-medium text-amber-600 dark:text-amber-400">
+        <span className="inline-flex items-center gap-1 rounded-full border border-warning/40 bg-warning/15 px-2.5 py-0.5 font-medium text-warning">
           <AlertTriangle className="h-3 w-3" />
           {t.staleBadge}
         </span>
@@ -166,10 +167,10 @@ export function FavoriteToggleButton({
       onClick={onClick}
       aria-label={label}
       aria-pressed={active}
-      className="inline-flex items-center justify-center rounded-lg border border-border/60 bg-background/60 p-1.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+      className="action-icon favorite-toggle"
     >
       <Star
-        className={`h-4 w-4 ${active ? "fill-amber-400 text-amber-400" : ""}`}
+        className={`h-4 w-4 ${active ? "fill-warning text-warning" : ""}`}
       />
     </button>
   );

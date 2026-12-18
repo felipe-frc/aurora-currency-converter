@@ -49,7 +49,7 @@ function validateBaseUrl(rawUrl: string): string {
   if (!rawUrl) {
     throw new PlatformApiError(
       "backend_not_configured",
-      "Aurora FX platform backend URL (VITE_PLATFORM_API_URL) is not configured."
+      "Meridian platform backend URL (VITE_PLATFORM_API_URL) is not configured."
     );
   }
 
@@ -119,7 +119,7 @@ async function requestJson<T>(
     }
     throw new PlatformApiError(
       "network_error",
-      "Aurora FX backend API could not be reached."
+      "Meridian backend API could not be reached."
     );
   } finally {
     window.clearTimeout(timer);
@@ -265,6 +265,23 @@ export const platformApi = {
       pageSize: String(pageSize),
     });
     return requestJson<CommodityHistoryResponse>(`/api/v1/commodities/history?${params.toString()}`, { signal });
+  },
+
+  getAllCommodityHistory: async (
+    code: string,
+    from: string,
+    to: string,
+    signal?: AbortSignal
+  ): Promise<CommodityHistoryResponse> => {
+    const pageSize = 200;
+    const first = await platformApi.getCommodityHistory(code, from, to, 1, pageSize, signal);
+    const points = [...first.points];
+    const totalPages = Math.min(15, Math.ceil(first.totalItems / pageSize));
+    for (let page = 2; page <= totalPages; page++) {
+      const next = await platformApi.getCommodityHistory(code, from, to, page, pageSize, signal);
+      points.push(...next.points);
+    }
+    return { ...first, page: 1, pageSize: points.length, points };
   },
 
   getCalendarEvents: (
