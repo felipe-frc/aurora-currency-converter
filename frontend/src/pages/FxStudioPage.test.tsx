@@ -90,4 +90,14 @@ describe("integrated FX studio", () => {
     await screen.findByText("Referências da cesta indisponíveis.");
     expect(screen.getAllByText("Erro ao consultar").length).toBeGreaterThan(0);
   });
+  it("automatically converts using the public fallback when VITE_PLATFORM_API_URL is empty", async () => {
+    vi.mocked(api.isPlatformBackendConfigured).mockReturnValue(false);
+    vi.mocked(exchange.isPlatformApiConfigured).mockReturnValue(false);
+    const fetchSpy = vi.spyOn(exchange, "fetchExchangeRate").mockResolvedValue(0.25);
+
+    mount();
+    await waitFor(() => expect(screen.getByLabelText("Valor convertido")).toHaveTextContent("25,00"));
+    expect(fetchSpy).toHaveBeenCalledWith("BRL", "USD", expect.objectContaining({ signal: expect.any(AbortSignal) }));
+    expect(exchange.requestPlatformConversion).not.toHaveBeenCalled();
+  });
 });

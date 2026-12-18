@@ -32,7 +32,7 @@ export default function FxStudioPage() {
   const { language } = useLanguage(), isPt = language === "pt-BR", t = getPortalCopy(language);
   const backendEnabled = isPlatformBackendConfigured(), { isFavorite, toggleFavorite } = usePortalFavorites();
   const params = new URLSearchParams(window.location.search);
-  const converter = useCurrencyConverter({ autoQuote: backendEnabled, initialFrom: validCurrency(params.get("base"), "BRL"), initialTo: validCurrency(params.get("quote"), "USD") });
+  const converter = useCurrencyConverter({ autoQuote: true, initialFrom: validCurrency(params.get("base"), "BRL"), initialTo: validCurrency(params.get("quote"), "USD") });
   const base = converter.fromCurrency, quote = converter.toCurrency;
   const [rangeDays, setRangeDays] = useState(() => [30, 90, 365].includes(Number(params.get("days"))) ? Number(params.get("days")) : 90);
   const [batchAmount, setBatchAmount] = useState("1000"), [basketBase, setBasketBase] = useState("USD"), [basketStarted, setBasketStarted] = useState(false);
