@@ -1,4 +1,4 @@
-# Aurora FX 3.0 — Contratos da API HTTP (`/api/v1`)
+# Meridian (Aurora FX 3.0) — Contratos da API HTTP (`/api/v1`)
 
 Todos os endpoints retornam JSON UTF-8, respeitam rate limiting (`PublicApi`), CORS restrito e erros padronizados em `application/problem+json` (**RFC 9457**). Valores monetários e taxas decimais são serializados como strings decimais precisas para evitar perda de precisão IEEE 754.
 

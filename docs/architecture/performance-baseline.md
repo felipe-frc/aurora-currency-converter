@@ -1,4 +1,4 @@
-# Aurora FX 3.0 — Performance, Scalability, Resilience & Operational Security Report (Etapa 04)
+# Meridian (Aurora FX 3.0) — Performance, Scalability, Resilience & Operational Security Report (Etapa 04)
 
 Este documento registra a baseline técnica, metodologia reproduzível de testes de carga (`k6`), otimizações aplicadas (Back-end `.NET 10`, PostgreSQL 17, Redis 7.4 e Front-end React 19 / Vite 8), escalabilidade horizontal (`1` vs. `2` instâncias da API), resiliência operacional, observabilidade e segurança operacional homologados na Etapa 04.
 

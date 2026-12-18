@@ -1,6 +1,6 @@
-# Aurora FX 3.0 — Matriz Permanente de Validação Financeira
+# Meridian (Aurora FX 3.0) — Matriz Permanente de Validação Financeira
 
-Este documento registra evidências técnicas internas da Etapa 03. As observações das tabelas são amostras com data de referência, não cotações em tempo real nem certificação financeira/jurídica. A revisão de 2026-12-03 substitui as aprovações anteriores de renda fixa e CoinGecko; a etapa integral permanece não homologada enquanto o escopo programático de cripto não tiver solução autorizada.
+Este documento registra evidências técnicas internas da Etapa 03. As observações das tabelas são amostras com data de referência, não cotações em tempo real nem certificação financeira/jurídica. A revisão de 2026-12-03 substitui as aprovações anteriores de renda fixa e CoinGecko; o escopo programático de criptoativos foi posteriormente resolvido na mesma data via **Coin Metrics Community API (`CC BY-NC 4.0`)**, conforme registrado na seção 3 abaixo e em [data-providers.md](./data-providers.md).
 
 - **Data da revisão local (Docker Compose real):** `2026-12-03`
 - **Integridade verificada:** amostras oficiais, testes automatizados e fluxos reais abaixo; ausência de defeitos não é afirmada universalmente. Mocks só validam contratos de teste, não a disponibilidade externa.

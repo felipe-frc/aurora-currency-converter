@@ -1,6 +1,6 @@
-# Aurora FX 3.0 — Financial Data Providers & Governance Policy
+# Meridian (Aurora FX 3.0) — Financial Data Providers & Governance Policy
 
-Este documento registra a matriz oficial de governança, licenciamento, atribuição, cotas, separação entre estado de configuração e saúde operacional (`ConfigurationState` vs. `HealthStatus`) dos **22 provedores** catalogados no **Aurora FX 3.0**.
+Este documento registra a matriz oficial de governança, licenciamento, atribuição, cotas, separação entre estado de configuração e saúde operacional (`ConfigurationState` vs. `HealthStatus`) dos **22 provedores** catalogados no **Meridian** (namespaces internos `Aurora.*`).
 
 > **Regra de Integridade**: nenhum módulo inventa cotações, variações, séries históricas ou expectativas de mercado. Provedores que exigem credencial não configurada ou licenciamento comercial para exibição pública permanecem explicitamente marcados como `CredentialRequired` ou `LicenseRestricted`.
 
