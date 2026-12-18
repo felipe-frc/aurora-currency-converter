@@ -138,6 +138,13 @@ public sealed class FrankfurterExchangeRateProvider : IExchangeRateProvider, IRe
                     throw new ExternalProviderException(DisplayName, ExternalProviderErrorCode.InvalidPayload, "Frankfurter returned an invalid rate entry.");
                 }
 
+                // ECB reference rates are published strictly on TARGET business days (Mon-Fri).
+                // Ignore weekend forward-filled calendar rows so they are never persisted as official publications.
+                if (!monthly && refDate.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday)
+                {
+                    continue;
+                }
+
                 // ECB official reference cut occurs around 16:00 CET (~15:00 UTC)
                 var referenceUtc = new DateTimeOffset(refDate.ToDateTime(ecbOnly ? TimeOnly.MinValue : new TimeOnly(15, 0, 0)), TimeSpan.Zero);
                 var pair = new CurrencyPair(CurrencyCode.Parse(row.Base), CurrencyCode.Parse(row.Quote));

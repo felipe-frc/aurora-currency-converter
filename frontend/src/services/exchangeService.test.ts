@@ -215,6 +215,9 @@ describe("requestPlatformConversion", () => {
       })
     );
     expect(quote).toEqual({
+      exactResult: "18.54",
+      exactRate: "0.185400",
+      roundingPolicy: "BankersEven",
       convertedAmount: 18.54,
       rate: 0.1854,
       quoteTimestamp: "2026-12-01T16:00:00Z",

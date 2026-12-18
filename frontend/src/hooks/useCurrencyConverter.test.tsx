@@ -1,4 +1,4 @@
-import { act, renderHook } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { LanguageProvider } from "@/contexts/LanguageContext";
 import { useCurrencyConverter } from "@/hooks/useCurrencyConverter";
@@ -291,4 +291,17 @@ describe("useCurrencyConverter", () => {
 
     expect(toast.error).not.toHaveBeenCalled();
   });
+  it("updates the latest amount when an automatic quote finishes without requests per keystroke", async () => {
+    isPlatformApiConfigured.mockReturnValue(true);
+    let resolveQuote: (value: { convertedAmount: number; rate: number; exactRate: string; exactResult: string; quoteTimestamp: string; provider: string; isStale: boolean }) => void = () => {};
+    requestPlatformConversion.mockImplementation(() => new Promise(resolve => { resolveQuote = resolve; }));
+    const { result } = renderHook(() => useCurrencyConverter({ autoQuote: true }), { wrapper });
+    await waitFor(() => expect(requestPlatformConversion).toHaveBeenCalledTimes(1));
+    act(() => result.current.setAmount("250"));
+    await act(async () => resolveQuote({ convertedAmount: 20, rate: .2, exactRate: "0.2", exactResult: "20.00", quoteTimestamp: "2026-12-09T00:00:00Z", provider: "ECB/Frankfurter", isStale: false }));
+    expect(result.current.result?.exactResult).toBe("50.00");
+    expect(result.current.history).toHaveLength(0);
+    expect(requestPlatformConversion).toHaveBeenCalledTimes(1);
+  });
+
 });

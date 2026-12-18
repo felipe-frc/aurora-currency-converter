@@ -7,7 +7,7 @@ const LOCALE_BY_LANGUAGE: Record<Language, string> = {
 };
 
 export const formatCurrency = (
-  value: number,
+  value: number | string,
   currencyCode: string,
   language: Language = "pt-BR"
 ) => {
@@ -20,9 +20,9 @@ export const formatCurrency = (
       currency: currencyCode,
       minimumFractionDigits: minorUnits,
       maximumFractionDigits: minorUnits,
-    }).format(value);
+    }).format(value as number); // ECMA-402 accepts decimal strings without a binary float conversion.
   } catch {
-    return `${value.toFixed(minorUnits)} ${currencyCode}`;
+    return `${typeof value === "number" ? value.toFixed(minorUnits) : value} ${currencyCode}`;
   }
 };
 

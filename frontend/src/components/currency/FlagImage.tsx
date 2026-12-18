@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { countryFlagUrl } from "@/data/flags";
+import { countryFlagUrl, currencyFlagRegion, currencyFlagUrl } from "@/data/flags";
+import { Globe2 } from "lucide-react";
 import { useLanguage } from "@/contexts/useLanguage";
 import { getCurrency } from "@/data/currencies";
 
@@ -64,11 +65,12 @@ export function FlagImage({ code, countryCode, sizeClass, circular = false, deco
   const { language, t } = useLanguage();
   const dimensions = sizeClass ?? (original ? "" : "w-8 h-8");
   const currency = code ? getCurrency(code) : undefined;
-  if (countryCode !== undefined) {
-    const src = countryFlagUrl(countryCode);
+  if (countryCode !== undefined || original) {
+    const region = countryCode ?? (code ? currencyFlagRegion(code) : undefined);
+    const src = countryCode !== undefined ? countryCode === "EU" ? currencyFlagUrl("EUR") : countryFlagUrl(countryCode) : code ? currencyFlagUrl(code) : undefined;
     const label = language === "pt-BR" ? "Bandeira indisponível neste catálogo" : "Flag unavailable in this catalogue";
-    if (!src) return <span className={`observatory-flag observatory-flag-fallback ${dimensions}`} role={decorative ? undefined : "img"} aria-label={decorative ? undefined : label} aria-hidden={decorative || undefined} title={label}>{countryCode || "—"}</span>;
-    return <span className={`${original ? "observatory-flag" : "country-flag"} ${dimensions}`}>{rasterize ? <FlagPreviewImage src={src} alt={decorative ? "" : countryCode} /> : <img src={src} alt={decorative ? "" : countryCode} loading="lazy" decoding="async" />}</span>;
+    if (!src) return <span className={`observatory-flag observatory-flag-fallback ${dimensions}`} role={decorative ? undefined : "img"} aria-label={decorative ? undefined : label} aria-hidden={decorative || undefined} title={label}>{countryCode !== undefined ? countryCode || "—" : <Globe2 size={20} aria-hidden="true" />}</span>;
+    return <span className={`${original ? "observatory-flag" : "country-flag"} ${dimensions}`}>{rasterize ? <FlagPreviewImage src={src} alt={decorative ? "" : region ?? ""} /> : <img src={src} alt={decorative ? "" : region ?? ""} loading="lazy" decoding="async" />}</span>;
   }
 
   if (!currency) {

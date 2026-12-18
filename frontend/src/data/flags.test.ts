@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { countryFlagUrl, localCountryFlags } from "./flags";
+import { countryFlagUrl, currencyFlagUrl, currencyFlagRegion, localCountryFlags } from "./flags";
 
 const catalogue = JSON.parse(readFileSync(resolve("../backend/src/Aurora.Application/Observatory/Data/world-countries.json"), "utf8")) as { countries: { iso2: string; iso3: string; hasGeometry: boolean }[] };
 const withoutCommonFlag = new Set(["", "AQ", "JG"]);
@@ -40,4 +40,14 @@ describe("local country flags", () => {
     expect(ratio("np")).toBeLessThan(1);
     expect(ratio("qa")).toBeCloseTo(28 / 11);
   });
+});
+
+it("provides local original currency flags without assigning a territory to currency unions", () => {
+  expect(currencyFlagRegion("USD")).toBe("US");
+  expect(currencyFlagUrl("USD")).toBe(countryFlagUrl("US"));
+  expect(currencyFlagUrl("EUR")).toBeTruthy();
+  expect(currencyFlagUrl("EUR")).not.toMatch(/^https?:/);
+  expect(countryFlagUrl("EU")).toBeUndefined();
+  expect(currencyFlagUrl("XAF")).toBeUndefined();
+  expect(currencyFlagRegion("XOF")).toBeUndefined();
 });

@@ -1,85 +1,39 @@
-import { FlagImage } from "@/components/currency/FlagImage";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { Search } from "lucide-react";
 import { CURRENCIES } from "@/data/currencies";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { currencyFlagRegion } from "@/data/flags";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useLanguage } from "@/contexts/useLanguage";
-import type { CSSProperties } from "react";
+import { CurrencyIdentity } from "./CurrencyIdentity";
 
-type CurrencySelectProps = {
-  id: string;
-  label: string;
-  value: string;
-  onValueChange: (value: string) => void;
-  className?: string;
-  triggerStyle?: CSSProperties;
-};
+type CurrencySelectProps = { id: string; label: string; value: string; onValueChange: (value: string) => void; className?: string; triggerStyle?: CSSProperties };
+const searchable = (text: string) => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase();
 
-export function CurrencySelect({
-  id,
-  label,
-  value,
-  onValueChange,
-  className = "",
-  triggerStyle,
-}: CurrencySelectProps) {
-  const { language } = useLanguage();
-  const labelId = `${id}-label`;
-
-  return (
-    <div className={`space-y-2 ${className}`}>
-      <label
-        id={labelId}
-        className="text-sm font-semibold text-slate-700 dark:text-indigo-200"
-      >
-        {label}
-      </label>
-
-      <Select value={value} onValueChange={onValueChange}>
-        <SelectTrigger
-          aria-labelledby={labelId}
-          className="w-full rounded-xl border border-sky-400/50 bg-white/85 text-slate-900 shadow-sm transition-all duration-200 hover:border-sky-500 focus:border-sky-500 dark:border-cyan-500/30 dark:bg-white/10 dark:text-white dark:hover:border-cyan-400"
-          style={triggerStyle}
-        >
-          <SelectValue>
-            <span className="flex items-center gap-3">
-              <FlagImage code={value} sizeClass="w-7 h-7" />
-              <span className="text-sm font-semibold text-slate-800 dark:text-white">
-                {value}
-              </span>
-            </span>
-          </SelectValue>
-        </SelectTrigger>
-
-        <SelectContent
-          position="popper"
-          sideOffset={8}
-          align="start"
-          className="z-[9999] w-[min(360px,calc(100vw-2rem))] overflow-hidden rounded-2xl border border-sky-300/70 bg-white/95 text-slate-900 shadow-xl backdrop-blur-xl dark:border-cyan-500/30 dark:bg-slate-950/95 dark:text-white"
-          scrollAreaClassName="currency-select-scrollbar h-72 overflow-y-scroll overflow-x-hidden pr-2"
-          viewportClassName="min-w-full"
-        >
-          {CURRENCIES.map((currency) => (
-            <SelectItem
-              key={currency.code}
-              value={currency.code}
-              className="cursor-pointer rounded-lg py-3 text-slate-800 transition-colors focus:bg-sky-100 focus:text-slate-900 dark:text-white dark:focus:bg-cyan-500/15 dark:focus:text-white"
-            >
-              <span className="flex items-center gap-3">
-                <FlagImage code={currency.code} sizeClass="w-6 h-6" />
-                <span className="font-semibold">{currency.code}</span>
-                <span className="text-xs text-slate-500 dark:text-gray-400">
-                  ({currency.names[language]})
-                </span>
-              </span>
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-    </div>
-  );
+export function CurrencySelect({ id, label, value, onValueChange, className = "", triggerStyle }: CurrencySelectProps) {
+  const { language } = useLanguage(), [open, setOpen] = useState(false), [search, setSearch] = useState("");
+  const input = useRef<HTMLInputElement>(null), isPt = language === "pt-BR";
+  const regions = useMemo(() => new Intl.DisplayNames([language], { type: "region" }), [language]);
+  const currencies = useMemo(() => CURRENCIES.filter(currency => {
+    const region = currencyFlagRegion(currency.code);
+    return searchable(`${currency.code} ${currency.names[language]} ${region ? regions.of(region) : ""}`).includes(searchable(search));
+  }), [language, regions, search]);
+  useEffect(() => {
+    if (!open) return;
+    const frame = requestAnimationFrame(() => input.current?.focus());
+    return () => cancelAnimationFrame(frame);
+  }, [open]);
+  return <div className={`fx-currency-select ${className}`}>
+    <label className="sr-only" id={`${id}-label`}>{label}</label>
+    <Select open={open} onOpenChange={next => { setOpen(next); if (next) setSearch(""); }} value={value} onValueChange={onValueChange}>
+      <SelectTrigger aria-labelledby={`${id}-label`} className="fx-currency-trigger border-border bg-card text-foreground" style={triggerStyle}><SelectValue><CurrencyIdentity code={value} name /></SelectValue></SelectTrigger>
+      <SelectContent position="popper" sideOffset={8} align="end" className="fx-currency-menu border-border bg-card text-foreground" scrollAreaClassName="fx-currency-options" viewportClassName="min-w-full">
+        <div className="fx-currency-search"><Search size={17} aria-hidden="true" /><input ref={input} aria-label={`${label}: ${isPt ? "pesquisar moeda ou país" : "search currency or country"}`} placeholder={isPt ? "Moeda, código ou país…" : "Currency, code or country…"} value={search} onChange={event => setSearch(event.target.value)} onKeyDown={event => {
+          if (!["ArrowDown", "ArrowUp", "Escape", "Tab"].includes(event.key)) event.stopPropagation();
+          if (event.key === "Enter" && currencies[0]) { event.preventDefault(); onValueChange(currencies[0].code); setOpen(false); }
+        }} /></div>
+        {currencies.map(currency => <SelectItem key={currency.code} value={currency.code} className="fx-currency-option text-foreground focus:bg-muted focus:text-foreground"><CurrencyIdentity code={currency.code} name /></SelectItem>)}
+        {!currencies.length && <p role="status">{isPt ? "Nenhuma moeda encontrada." : "No matching currency."}</p>}
+      </SelectContent>
+    </Select>
+  </div>;
 }
