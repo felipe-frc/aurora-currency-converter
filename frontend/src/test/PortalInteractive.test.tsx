@@ -6,6 +6,7 @@ import { Router } from "wouter";
 import { memoryLocation } from "wouter/memory-location";
 import { PortalLayout } from "@/components/layout/PortalLayout";
 import { LanguageProvider } from "@/contexts/LanguageContext";
+import { ConsentProvider } from "@/contexts/ConsentContext";
 import { ThemeProvider } from "@/contexts/ThemeContext";
 import * as platformApiModule from "@/services/platformApi";
 import CalculatorsPage from "@/pages/CalculatorsPage";
@@ -14,6 +15,7 @@ import CommoditiesPage from "@/pages/CommoditiesPage";
 import EconomicsPage from "@/pages/EconomicsPage";
 import FavoritesPage from "@/pages/FavoritesPage";
 import FxStudioPage from "@/pages/FxStudioPage";
+import * as exchange from "@/services/exchangeService";
 import MarketsPage from "@/pages/MarketsPage";
 import OverviewPage from "@/pages/OverviewPage";
 import SourcesPage from "@/pages/SourcesPage";
@@ -34,7 +36,9 @@ function wrap(ui: React.ReactNode, path = "/", lang: "pt-BR" | "en-US" = "pt-BR"
     <QueryClientProvider client={client}>
       <ThemeProvider defaultTheme="dark">
         <LanguageProvider defaultLanguage={lang}>
-          <Router hook={hook}>{ui}</Router>
+          <ConsentProvider>
+            <Router hook={hook}>{ui}</Router>
+          </ConsentProvider>
         </LanguageProvider>
       </ThemeProvider>
     </QueryClientProvider>
@@ -44,6 +48,8 @@ function wrap(ui: React.ReactNode, path = "/", lang: "pt-BR" | "en-US" = "pt-BR"
 describe("Portal interactive backend-connected flows", () => {
   beforeEach(() => {
     vi.spyOn(platformApiModule, "isPlatformBackendConfigured").mockReturnValue(true);
+    vi.spyOn(exchange, "isPlatformApiConfigured").mockReturnValue(true);
+    vi.spyOn(exchange, "requestPlatformConversion").mockResolvedValue({ convertedAmount: 20, rate: .2, quoteTimestamp: "2026-10-01T12:00:00Z", provider: "ECB/Frankfurter", isStale: false });
     vi.spyOn(platformApiModule.platformApi, "getObservatoryGeography").mockResolvedValue(geography);
     vi.spyOn(platformApiModule.platformApi, "getObservatorySnapshot").mockResolvedValue(snapshot);
     vi.spyOn(platformApiModule.platformApi, "getLatestRates").mockResolvedValue({
@@ -289,16 +295,18 @@ describe("Portal interactive backend-connected flows", () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const location = memoryLocation({ path: "/", record: true });
     render(<QueryClientProvider client={client}><ThemeProvider><LanguageProvider><Router hook={location.hook}><PortalLayout>Conteúdo</PortalLayout></Router></LanguageProvider></ThemeProvider></QueryClientProvider>);
+    const trigger = screen.getByRole("button", { name: "Busca global" });
+    await user.click(trigger);
     const search = screen.getByRole("searchbox");
     await user.type(search, "Selic");
     const result = await screen.findByRole("button", { name: /SELIC · Taxa Selic Meta/ });
     await user.tab();
     expect(result).toHaveFocus();
     await user.keyboard("{Escape}");
-    expect(search).toHaveFocus();
+    expect(trigger).toHaveFocus();
     expect(screen.queryByRole("region", { name: "Resultados da pesquisa" })).not.toBeInTheDocument();
-    await user.clear(search);
-    await user.type(search, "Selic");
+    await user.click(trigger);
+    await user.type(screen.getByRole("searchbox"), "Selic");
     await screen.findByRole("button", { name: /SELIC · Taxa Selic Meta/ });
     await user.tab();
     await user.keyboard("{Enter}");

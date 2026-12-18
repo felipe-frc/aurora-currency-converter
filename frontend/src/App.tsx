@@ -6,7 +6,9 @@ import { PortalLayout } from "@/components/layout/PortalLayout";
 import { LoadingCard } from "@/components/portal/StateCards";
 import { Sonner } from "@/components/ui/sonner";
 import { LanguageProvider } from "@/contexts/LanguageContext";
+import { ConsentProvider } from "@/contexts/ConsentContext";
 import { ThemeProvider } from "@/contexts/ThemeContext";
+import { ConsentControls } from "@/components/privacy/ConsentControls";
 
 const OverviewPage = lazy(() => import("@/pages/OverviewPage"));
 const FxStudioPage = lazy(() => import("@/pages/FxStudioPage"));
@@ -17,6 +19,8 @@ const CalculatorsPage = lazy(() => import("@/pages/CalculatorsPage"));
 const MarketsPage = lazy(() => import("@/pages/MarketsPage"));
 const FavoritesPage = lazy(() => import("@/pages/FavoritesPage"));
 const SourcesPage = lazy(() => import("@/pages/SourcesPage"));
+const PrivacyPage = lazy(() => import("@/pages/PrivacyPage"));
+const TermsPage = lazy(() => import("@/pages/TermsPage"));
 const NotFound = lazy(() => import("@/pages/NotFound"));
 
 const queryClient = new QueryClient({
@@ -54,6 +58,8 @@ function Router() {
           <Route path="/markets/:category" component={MarketsPage} />
           <Route path="/favorites" component={FavoritesPage} />
           <Route path="/sources" component={SourcesPage} />
+          <Route path="/privacy" component={PrivacyPage} />
+          <Route path="/terms" component={TermsPage} />
           <Route path="/404" component={NotFound} />
           <Route component={NotFound} />
         </Switch>
@@ -68,8 +74,11 @@ function App() {
       <QueryClientProvider client={queryClient}>
         <ThemeProvider defaultTheme="dark">
           <LanguageProvider defaultLanguage="pt-BR">
-            <Sonner />
-            <Router />
+            <ConsentProvider>
+              <Sonner />
+              <Router />
+              <ConsentControls />
+            </ConsentProvider>
           </LanguageProvider>
         </ThemeProvider>
       </QueryClientProvider>
