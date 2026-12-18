@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Meridian — Global Financial Intelligence Public Sitemap Template
+  Before publishing under a canonical custom domain, replace the relative paths
+  below with the definitive HTTPS origin (e.g. https://<your-canonical-domain>/...).
+  Internal/personal routes (/favorites, /404) are intentionally excluded.
+-->
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url><loc>/</loc></url>
+  <url><loc>/fx</loc></url>
+  <url><loc>/economics</loc></url>
+  <url><loc>/commodities</loc></url>
+  <url><loc>/calendar</loc></url>
+  <url><loc>/calculators</loc></url>
+  <url><loc>/markets/br-equities</loc></url>
+  <url><loc>/markets/global-equities</loc></url>
+  <url><loc>/markets/indices</loc></url>
+  <url><loc>/markets/crypto</loc></url>
+  <url><loc>/sources</loc></url>
+  <url><loc>/privacy</loc></url>
+  <url><loc>/terms</loc></url>
+</urlset>
