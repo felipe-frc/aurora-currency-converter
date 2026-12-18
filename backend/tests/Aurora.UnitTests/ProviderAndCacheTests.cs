@@ -45,6 +45,37 @@ public sealed class ProviderAndCacheTests
     }
 
     [Fact]
+    public async Task FrankfurterProvider_FiltersWeekendForwardFilledRowsFromDailyHistory()
+    {
+        const string json = """
+        [
+          {"date":"2026-12-04","base":"USD","quote":"BRL","rate":5.55},
+          {"date":"2026-12-05","base":"USD","quote":"BRL","rate":5.55},
+          {"date":"2026-12-06","base":"USD","quote":"BRL","rate":5.55},
+          {"date":"2026-12-07","base":"USD","quote":"BRL","rate":5.60}
+        ]
+        """;
+        using var client = new HttpClient(new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent(json, Encoding.UTF8, "application/json"),
+        }))
+        {
+            BaseAddress = new Uri("https://api.frankfurter.dev/v2/"),
+        };
+
+        using var metrics = new AuroraMetrics();
+        var provider = new FrankfurterExchangeRateProvider(client, metrics);
+        var history = await provider.FetchHistoricalRatesAsync(
+            new CurrencyPair(new("USD"), new("BRL")),
+            new(2026, 12, 4),
+            new(2026, 12, 7),
+            CancellationToken.None);
+
+        Assert.Equal(2, history.Count);
+        Assert.All(history, r => Assert.True(r.ReferenceTimestamp.DayOfWeek is not (DayOfWeek.Saturday or DayOfWeek.Sunday)));
+    }
+
+    [Fact]
     public async Task BcbPtaxProvider_PrefersFechamentoBulletinAndSupportsInverseBrlBase()
     {
         const string json = """
