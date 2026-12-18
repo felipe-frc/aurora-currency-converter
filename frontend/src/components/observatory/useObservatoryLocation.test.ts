@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { geography } from "@/test/observatoryFixtures";
@@ -48,5 +50,17 @@ describe("voluntary one-shot geolocation lifecycle", () => {
     act(() => hook.result.current.locate()); act(() => success(position())); expect(hook.result.current.status).toBe("unmatched");
     get.mockImplementationOnce(() => { throw new Error("Browser failure"); });
     act(() => hook.result.current.locate()); expect(hook.result.current.status).toBe("unavailable");
+  });
+  it("keeps same-origin geolocation permitted and remote API CSP configurable in deployment headers", () => {
+    const nginxConf = readFileSync(resolve(process.cwd(), "nginx.conf"), "utf8");
+    const vercelJson = readFileSync(resolve(process.cwd(), "../vercel.json"), "utf8");
+    const dockerfile = readFileSync(resolve(process.cwd(), "Dockerfile"), "utf8");
+
+    expect(nginxConf).not.toContain("geolocation=()");
+    expect(nginxConf).toContain("geolocation=(self)");
+    expect(vercelJson).not.toContain("geolocation=()");
+    expect(vercelJson).toContain("geolocation=(self)");
+    expect(dockerfile).toContain("VITE_PLATFORM_API_URL");
+    expect(dockerfile).toContain("/etc/nginx/conf.d/default.conf");
   });
 });
