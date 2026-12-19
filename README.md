@@ -4,13 +4,13 @@
 
 Plataforma **full stack pública de inteligência financeira, macroeconomia, câmbio, commodities, mercados e simuladores decimais**, desenvolvida com **React 19, TypeScript 5, Vite 8, Tailwind CSS 4, Three.js / Globe.gl, TradingView Lightweight Charts, ASP.NET Core 10 LTS (Monólito Modular), Entity Framework Core 10, PostgreSQL 17, Redis 7.4 e Docker Compose**.
 
-> **Status operacional:** a versão candidata em trabalho na branch `feat/design-production` consolida a identidade visual **Meridian**, o observatório 3D global (**Meridian Earth**), 22 provedores catalogados com governança de licenciamento, hardening HTTP/CSP e controles de privacidade LGPD sobre a última pré-release publicada ([`v3.0.0-beta.2`](https://github.com/felipe-frc/aurora-currency-converter/releases/tag/v3.0.0-beta.2)). O front-end possui implantação demonstrativa na **Vercel**; a stack completa (`.NET 10 + PostgreSQL 17 + Redis 7.4 + Nginx`) é executada localmente via **Docker Compose** e validada em CI com **Testcontainers**, sem provisionamento de backend pago em nuvem.
+> **Status operacional:** a versão estável **v3.0.0** na branch `main` ([`v3.0.0`](https://github.com/felipe-frc/meridian/releases/tag/v3.0.0)) consolida a identidade **Meridian**, o observatório 3D global (**Meridian Earth**), 22 provedores catalogados com governança de licenciamento, hardening HTTP/CSP e controles de privacidade LGPD. O front-end possui implantação demonstrativa na **Vercel**; a stack completa (`.NET 10 + PostgreSQL 17 + Redis 7.4 + Nginx`) é executada localmente via **Docker Compose** e validada em CI com **Testcontainers**, sem provisionamento de backend pago em nuvem.
 
-📂 [Repositório](https://github.com/felipe-frc/aurora-currency-converter) • 🌐 [Front-end publicado](https://aurora-currency-converter.vercel.app/) • 🧪 [GitHub Actions](https://github.com/felipe-frc/aurora-currency-converter/actions) • 📦 [Releases](https://github.com/felipe-frc/aurora-currency-converter/releases)
+📂 [Repositório](https://github.com/felipe-frc/meridian) • 🌐 [Front-end publicado](https://aurora-currency-converter.vercel.app/) • 🧪 [GitHub Actions](https://github.com/felipe-frc/meridian/actions) • 📦 [Releases](https://github.com/felipe-frc/meridian/releases)
 
-[![CI (Front-end)](https://github.com/felipe-frc/aurora-currency-converter/actions/workflows/frontend-ci.yml/badge.svg)](https://github.com/felipe-frc/aurora-currency-converter/actions/workflows/frontend-ci.yml)
-[![CI (Back-end & Containers)](https://github.com/felipe-frc/aurora-currency-converter/actions/workflows/backend-ci.yml/badge.svg)](https://github.com/felipe-frc/aurora-currency-converter/actions/workflows/backend-ci.yml)
-[![Security](https://github.com/felipe-frc/aurora-currency-converter/actions/workflows/security.yml/badge.svg)](https://github.com/felipe-frc/aurora-currency-converter/actions/workflows/security.yml)
+[![CI (Front-end)](https://github.com/felipe-frc/meridian/actions/workflows/frontend-ci.yml/badge.svg)](https://github.com/felipe-frc/meridian/actions/workflows/frontend-ci.yml)
+[![CI (Back-end & Containers)](https://github.com/felipe-frc/meridian/actions/workflows/backend-ci.yml/badge.svg)](https://github.com/felipe-frc/meridian/actions/workflows/backend-ci.yml)
+[![Security](https://github.com/felipe-frc/meridian/actions/workflows/security.yml/badge.svg)](https://github.com/felipe-frc/meridian/actions/workflows/security.yml)
 ![React](https://img.shields.io/badge/React-19-20232A?logo=react&logoColor=61DAFB)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white)
 ![Vite](https://img.shields.io/badge/Vite-8-646CFF?logo=vite&logoColor=white)
@@ -39,7 +39,7 @@ Plataforma **full stack pública de inteligência financeira, macroeconomia, câ
 
 O **Meridian** é uma plataforma pública de consulta, visualização e simulação financeira baseada exclusivamente em fontes oficiais e séries estatísticas com proveniência verificável — sem contas de usuário, sem cobrança, sem dados fabricados e sem interpolação artificial de lacunas.
 
-Originalmente criado como um conversor de moedas client-side (**Aurora Currency Converter**, tags `v1.0.0` a `v2.4.1`), o projeto evoluiu nas pré-releases `v3.0.0-alpha.1` a `v3.0.0-beta.2` para um **monólito modular full stack** e consolidou-se como **Meridian — Global Financial Intelligence** nesta branch candidata. O slug remoto `aurora-currency-converter` e os namespaces internos `Aurora.*` permanecem preservados por compatibilidade histórica e de CI.
+Originalmente criado como um conversor de moedas client-side (**Aurora Currency Converter**, tags `v1.0.0` a `v2.4.1`), o projeto evoluiu nas pré-releases `v3.0.0-alpha.1` a `v3.0.0-beta.2` para um **monólito modular full stack** e consolidou-se como **Meridian — Global Financial Intelligence** na release `v3.0.0` (repositório `felipe-frc/meridian`). Os namespaces internos `Aurora.*` e identificadores de persistência permanecem preservados por compatibilidade.
 
 ### 🎯 O que este projeto demonstra
 
@@ -221,7 +221,7 @@ A matriz completa dos 22 provedores, regras de cache e licenciamento está docum
 ### 📁 Estrutura do repositório
 
 ```text
-aurora-currency-converter/
+meridian/
 ├── .github/workflows/                 # CI Front-end, Back-end/Containers e Security (Gitleaks, CodeQL, Audits)
 ├── backend/
 │   ├── src/
@@ -389,16 +389,16 @@ npm run dev
 
 | Versão | Categoria | Destaque histórico |
 | :--- | :--- | :--- |
-| **`feat/design-production`** *(candidata local)* | 🧭 Pré-publicação | Identidade Meridian, Meridian Earth refinado, paginação completa de commodities, correção de séries curtas, páginas LGPD (`/privacy`, `/terms`), Consent Mode v2, CSP/HSTS, SEO e galeria oficial |
-| [**v3.0.0-beta.2**](https://github.com/felipe-frc/aurora-currency-converter/releases/tag/v3.0.0-beta.2) | 🚀 Última pré-release publicada | Homologação do portal financeiro, desempenho, escalabilidade horizontal local e resiliência operacional |
-| [**v3.0.0-beta.1**](https://github.com/felipe-frc/aurora-currency-converter/releases/tag/v3.0.0-beta.1) | 🧪 Pré-release | Expansão dos módulos financeiros, governança de provedores e contratos `/api/v1` |
-| [**v3.0.0-alpha.1**](https://github.com/felipe-frc/aurora-currency-converter/releases/tag/v3.0.0-alpha.1) | 🏗️ Alpha | Introdução do back-end `.NET 10`, PostgreSQL 17, Redis 7.4 e Docker Compose |
-| [**v2.4.1**](https://github.com/felipe-frc/aurora-currency-converter/releases/tag/v2.4.1) | 🛠️ Manutenção | Ajuste de barra de rolagem no seletor de moedas e consolidação da geração v2 |
-| [**v2.4.0**](https://github.com/felipe-frc/aurora-currency-converter/releases/tag/v2.4.0) | 🌎 Feature | Internacionalização completa `pt-BR`/`en-US` na interface de câmbio |
-| [**v2.3.0**](https://github.com/felipe-frc/aurora-currency-converter/releases/tag/v2.3.0) | 🎨 Interface | Melhoria de contraste no tema claro |
+| [**v3.0.0**](https://github.com/felipe-frc/meridian/releases/tag/v3.0.0) | 🌐 Release estável | Identidade Meridian, Meridian Earth refinado, paginação completa de commodities e FX, páginas LGPD (`/privacy`, `/terms`), Consent Mode v2, CSP/HSTS, SEO e galeria oficial |
+| [**v3.0.0-beta.2**](https://github.com/felipe-frc/meridian/releases/tag/v3.0.0-beta.2) | 🚀 Pré-release | Homologação do portal financeiro, desempenho, escalabilidade horizontal local e resiliência operacional |
+| [**v3.0.0-beta.1**](https://github.com/felipe-frc/meridian/releases/tag/v3.0.0-beta.1) | 🧪 Pré-release | Expansão dos módulos financeiros, governança de provedores e contratos `/api/v1` |
+| [**v3.0.0-alpha.1**](https://github.com/felipe-frc/meridian/releases/tag/v3.0.0-alpha.1) | 🏗️ Alpha | Introdução do back-end `.NET 10`, PostgreSQL 17, Redis 7.4 e Docker Compose |
+| [**v2.4.1**](https://github.com/felipe-frc/meridian/releases/tag/v2.4.1) | 🛠️ Manutenção | Ajuste de barra de rolagem no seletor de moedas e consolidação da geração v2 |
+| [**v2.4.0**](https://github.com/felipe-frc/meridian/releases/tag/v2.4.0) | 🌎 Feature | Internacionalização completa `pt-BR`/`en-US` na interface de câmbio |
+| [**v2.3.0**](https://github.com/felipe-frc/meridian/releases/tag/v2.3.0) | 🎨 Interface | Melhoria de contraste no tema claro |
 | `v2.2.1` → `v1.0.0` | 🎉 Evolução base | Conversor inicial em React/TypeScript, favoritos, histórico local, testes automatizados e estrutura base |
 
-📦 [Consultar histórico completo de releases no GitHub](https://github.com/felipe-frc/aurora-currency-converter/releases)
+📦 [Consultar histórico completo de releases no GitHub](https://github.com/felipe-frc/meridian/releases)
 
 ---
 

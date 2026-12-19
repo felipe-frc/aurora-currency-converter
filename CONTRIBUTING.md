@@ -1,6 +1,6 @@
-# Contributing to Meridian (`aurora-currency-converter`)
+# Contributing to Meridian (`meridian`)
 
-Thank you for contributing to **Meridian — Global Financial Intelligence** (repository slug `aurora-currency-converter` and internal `Aurora.*` namespaces are preserved for historical and CI compatibility). To maintain engineering quality, security, and traceability, all contributions must follow the standards below.
+Thank you for contributing to **Meridian — Global Financial Intelligence** (internal `Aurora.*` namespaces and infrastructure persistence identifiers are preserved for compatibility). To maintain engineering quality, security, and traceability, all contributions must follow the standards below.
 
 ## Branching Model (GitHub Flow)
 
