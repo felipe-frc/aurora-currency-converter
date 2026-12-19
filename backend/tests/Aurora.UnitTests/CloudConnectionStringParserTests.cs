@@ -72,6 +72,18 @@ public sealed class CloudConnectionStringParserTests
     }
 
     [Fact]
+    public void BuildRedisConfigurationOptions_PreservesDatabaseIndexFromUriPath()
+    {
+        var options = CloudConnectionStringParser.BuildRedisConfigurationOptions("redis://:secret@redis.internal:6379/2");
+
+        Assert.False(options.Ssl);
+        Assert.Equal("secret", options.Password);
+        Assert.Equal(2, options.DefaultDatabase);
+        Assert.Throws<FormatException>(() =>
+            CloudConnectionStringParser.BuildRedisConfigurationOptions("redis://:secret@redis.internal:6379/invalid"));
+    }
+
+    [Fact]
     public void BuildRedisConfigurationOptions_PreservesLocalStackExchangeFormat()
     {
         var options = CloudConnectionStringParser.BuildRedisConfigurationOptions("redis:6379,abortConnect=false");

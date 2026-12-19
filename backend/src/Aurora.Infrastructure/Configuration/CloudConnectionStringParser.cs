@@ -86,6 +86,17 @@ public static class CloudConnectionStringParser
             options.EndPoints.Add(uri.Host, uri.Port > 0 ? uri.Port : 6379);
             options.Ssl = uri.Scheme.Equals("rediss", StringComparison.OrdinalIgnoreCase);
 
+            var dbSegment = uri.AbsolutePath.Trim('/');
+            if (!string.IsNullOrEmpty(dbSegment))
+            {
+                if (!int.TryParse(dbSegment, out var dbIndex) || dbIndex < 0)
+                {
+                    throw new FormatException("Redis URI database index must be a non-negative integer.");
+                }
+
+                options.DefaultDatabase = dbIndex;
+            }
+
             if (!string.IsNullOrEmpty(uri.UserInfo))
             {
                 var parts = uri.UserInfo.Split(':', 2);
