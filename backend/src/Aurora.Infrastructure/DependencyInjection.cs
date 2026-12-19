@@ -50,8 +50,9 @@ public static class DependencyInjection
                 "ConnectionStrings:AuroraDb must be configured via environment variables or User Secrets.");
         }
 
+        var normalizedPostgresConnection = CloudConnectionStringParser.BuildPostgresConnectionString(postgresConnection);
         services.AddDbContext<AuroraDbContext>(options =>
-            options.UseNpgsql(postgresConnection, npgsql =>
+            options.UseNpgsql(normalizedPostgresConnection, npgsql =>
                 npgsql.MigrationsAssembly(typeof(AuroraDbContext).Assembly.FullName)));
 
         var redisConnection = configuration.GetConnectionString("Redis");
@@ -59,10 +60,7 @@ public static class DependencyInjection
         {
             services.AddSingleton<IConnectionMultiplexer>(_ =>
             {
-                var redisOptions = ConfigurationOptions.Parse(redisConnection);
-                redisOptions.AbortOnConnectFail = false;
-                redisOptions.ConnectTimeout = 3000;
-                redisOptions.SyncTimeout = 2000;
+                var redisOptions = CloudConnectionStringParser.BuildRedisConfigurationOptions(redisConnection);
                 return ConnectionMultiplexer.Connect(redisOptions);
             });
         }

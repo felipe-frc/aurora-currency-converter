@@ -9,8 +9,10 @@ using Aurora.Application.EconomicIndicators;
 using Aurora.Application.ExchangeRates;
 using Aurora.Domain.Common;
 using Aurora.Infrastructure;
+using Aurora.Infrastructure.Configuration;
 using Aurora.Infrastructure.Observability;
 using Aurora.Infrastructure.Persistence;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.ResponseCompression;
 using Microsoft.EntityFrameworkCore;
@@ -33,8 +35,9 @@ if (args.Contains("--migrate-only", StringComparer.OrdinalIgnoreCase))
 
     try
     {
+        var normalizedMigrationConn = CloudConnectionStringParser.BuildPostgresConnectionString(migrationConn);
         var dbOptions = new DbContextOptionsBuilder<AuroraDbContext>()
-            .UseNpgsql(migrationConn, npgsql =>
+            .UseNpgsql(normalizedMigrationConn, npgsql =>
                 npgsql.MigrationsAssembly(typeof(AuroraDbContext).Assembly.FullName))
             .Options;
 
@@ -145,9 +148,26 @@ builder.Services.AddOpenTelemetry()
         .AddMeter("Npgsql")
         .AddMeter(AuroraMetrics.MeterName));
 
+var trustForwardedHeaders = builder.Configuration.GetValue("Networking:TrustForwardedHeaders", false);
+if (trustForwardedHeaders)
+{
+    builder.Services.Configure<ForwardedHeadersOptions>(options =>
+    {
+        options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+        options.ForwardLimit = 1;
+        options.KnownIPNetworks.Clear();
+        options.KnownProxies.Clear();
+    });
+}
+
 builder.Services.AddAuroraInfrastructure(builder.Configuration);
 
 var app = builder.Build();
+
+if (trustForwardedHeaders)
+{
+    app.UseForwardedHeaders();
+}
 
 app.UseMiddleware<CorrelationAndSecurityMiddleware>();
 app.UseExceptionHandler();
