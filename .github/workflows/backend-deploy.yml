@@ -1,0 +1,165 @@
+name: Deploy Back-end (Azure)
+
+on:
+  workflow_run:
+    workflows: ["CI (Back-end & Containers)"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Git ref or commit SHA to deploy (defaults to main)"
+        required: false
+        type: string
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: meridian-backend-production-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy-production:
+    name: Deploy to Azure App Service
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_repository.full_name == github.repository &&
+       github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.head_branch == 'main')
+
+    env:
+      AZURE_WEBAPP_NAME: meridian-gfi-api
+      API_BASE_URL: https://meridian-gfi-api.azurewebsites.net
+
+    steps:
+      - name: Guard against superseded commits on automatic deploys
+        id: guard
+        if: github.event_name == 'workflow_run'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          latest_sha=$(gh api "repos/${{ github.repository }}/branches/main" --jq '.commit.sha')
+          echo "Target SHA: $TARGET_SHA"
+          echo "Latest main SHA: $latest_sha"
+          if [ "$TARGET_SHA" != "$latest_sha" ]; then
+            echo "Superseded commit detected; skipping automatic production deploy."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Resolve target commit SHA
+        id: target
+        if: steps.guard.outputs.skip != 'true'
+        env:
+          INPUT_REF: ${{ inputs.ref }}
+          WORKFLOW_RUN_SHA: ${{ github.event.workflow_run.head_sha }}
+          EVENT_SHA: ${{ github.sha }}
+        run: |
+          if [ -n "$INPUT_REF" ]; then
+            echo "ref=$INPUT_REF" >> "$GITHUB_OUTPUT"
+          elif [ -n "$WORKFLOW_RUN_SHA" ]; then
+            echo "ref=$WORKFLOW_RUN_SHA" >> "$GITHUB_OUTPUT"
+          else
+            echo "ref=$EVENT_SHA" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Checkout repository
+        if: steps.guard.outputs.skip != 'true'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ steps.target.outputs.ref }}
+          persist-credentials: false
+
+      - name: Capture resolved commit SHA
+        id: commit
+        if: steps.guard.outputs.skip != 'true'
+        run: |
+          sha=$(git rev-parse HEAD)
+          short_sha=$(git rev-parse --short HEAD)
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "short_sha=$short_sha" >> "$GITHUB_OUTPUT"
+
+      - name: Setup .NET 10 SDK
+        if: steps.guard.outputs.skip != 'true'
+        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+        with:
+          dotnet-version: "10.0.x"
+          cache: true
+          cache-dependency-path: backend/**/*.csproj
+
+      - name: Restore NuGet dependencies
+        if: steps.guard.outputs.skip != 'true'
+        run: dotnet restore backend/AuroraFx.sln
+
+      - name: Publish Aurora.Api (Release)
+        if: steps.guard.outputs.skip != 'true'
+        run: |
+          dotnet publish backend/src/Aurora.Api/Aurora.Api.csproj \
+            -c Release \
+            -o publish \
+            --no-restore
+          printf "commit=%s\ndeployed_at_utc=%s\n" \
+            "${{ steps.commit.outputs.sha }}" \
+            "$(date -u +"%Y-%m-%dT%H:%M:%SZ")" > publish/build-commit.txt
+
+      - name: Authenticate with Azure via OIDC
+        if: steps.guard.outputs.skip != 'true'
+        uses: azure/login@a65d910e8af852a8061c627c456678983e180302 # v2.3.0
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Deploy package to Azure App Service
+        if: steps.guard.outputs.skip != 'true'
+        uses: azure/webapps-deploy@0c30408866248e589e64c24599be931522b6eb4d # v3.0.4
+        with:
+          app-name: ${{ env.AZURE_WEBAPP_NAME }}
+          package: ./publish
+
+      - name: Verify production health checks
+        if: steps.guard.outputs.skip != 'true'
+        env:
+          DEPLOYED_SHA: ${{ steps.commit.outputs.sha }}
+          DEPLOYED_SHORT_SHA: ${{ steps.commit.outputs.short_sha }}
+        run: |
+          live_ok=false
+          ready_ok=false
+
+          for attempt in $(seq 1 12); do
+            live_code=$(curl -s -o /tmp/live.json -w "%{http_code}" "$API_BASE_URL/health/live" || echo "000")
+            ready_code=$(curl -s -o /tmp/ready.json -w "%{http_code}" "$API_BASE_URL/health/ready" || echo "000")
+            echo "Attempt $attempt: live=$live_code ready=$ready_code"
+
+            if [ "$live_code" = "200" ]; then
+              live_ok=true
+            fi
+            if [ "$ready_code" = "200" ] && grep -q '"database":"Ready"' /tmp/ready.json; then
+              ready_ok=true
+            fi
+
+            if [ "$live_ok" = "true" ] && [ "$ready_ok" = "true" ]; then
+              break
+            fi
+            sleep 5
+          done
+
+          {
+            echo "### Production Deployment Summary"
+            echo "- **App:** \`$AZURE_WEBAPP_NAME\`"
+            echo "- **Commit:** \`$DEPLOYED_SHORT_SHA\` (\`$DEPLOYED_SHA\`)"
+            echo "- **Live check:** \`$live_ok\` (\`$(cat /tmp/live.json 2>/dev/null || echo 'unavailable')\`)"
+            echo "- **Ready check:** \`$ready_ok\` (\`$(cat /tmp/ready.json 2>/dev/null || echo 'unavailable')\`)"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          if [ "$live_ok" != "true" ] || [ "$ready_ok" != "true" ]; then
+            echo "Post-deploy health verification failed."
+            exit 1
+          fi

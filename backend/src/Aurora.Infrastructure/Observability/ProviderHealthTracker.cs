@@ -61,6 +61,7 @@ public sealed class ProviderHealthTracker
                     {
                         LastAttemptAtUtc = now,
                         LastOutcome = outcome,
+                        ConsecutiveFailures = 0,
                     };
                 }
 

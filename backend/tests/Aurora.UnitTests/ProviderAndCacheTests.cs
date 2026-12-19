@@ -2,6 +2,7 @@ using System.Diagnostics.Metrics;
 using System.Net;
 using System.Text;
 using Aurora.Application.Abstractions;
+using Aurora.Domain.MarketData;
 using Aurora.Domain.ValueObjects;
 using Aurora.Infrastructure.Caching;
 using Aurora.Infrastructure.Observability;
@@ -290,6 +291,51 @@ public sealed class ProviderAndCacheTests
 
         await Task.WhenAll(workers);
         Assert.Equal(0, cache.ActiveSingleFlightKeyCount);
+    }
+
+    [Fact]
+    public async Task EcbProvider_TreatsEmpty200BodyAsValidEmptyWindowNotFailure()
+    {
+        using var client = new HttpClient(new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent(string.Empty, Encoding.UTF8, "application/vnd.sdmx.data+json"),
+        }))
+        {
+            BaseAddress = new Uri("https://data-api.ecb.europa.eu/service/data/"),
+        };
+
+        var tracker = new ProviderHealthTracker();
+        tracker.RecordCall("ecb-data", "error");
+        using var metrics = new AuroraMetrics(tracker);
+        var provider = new EcbEconomicIndicatorProvider(client, metrics);
+
+        var observations = await provider.FetchObservationsAsync(
+            "EU_ECB_MRO_RATE",
+            new DateOnly(2026, 9, 20),
+            new DateOnly(2026, 12, 19),
+            CancellationToken.None);
+
+        Assert.Empty(observations);
+        var snapshot = tracker.GetSnapshot("ecb-data");
+        Assert.NotNull(snapshot);
+        Assert.Equal("empty", snapshot!.LastOutcome);
+        Assert.Equal(0, snapshot.ConsecutiveFailures);
+
+        var baseline = new ProviderGovernanceInfo(
+            "ecb-data",
+            "ECB Data Portal",
+            "economics",
+            ProviderOperationalState.Active,
+            false,
+            true,
+            true,
+            "ECB Open Data",
+            "Source: European Central Bank",
+            "https://data.ecb.europa.eu/",
+            "No key",
+            null);
+        var enriched = tracker.Enrich(baseline, DateTimeOffset.UtcNow.AddHours(-12), "2026-09-16");
+        Assert.Equal(ProviderHealthStatus.Operational, enriched.HealthStatus);
     }
 
     [Fact]
