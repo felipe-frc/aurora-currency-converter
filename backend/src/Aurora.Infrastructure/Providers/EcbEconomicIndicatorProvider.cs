@@ -57,7 +57,7 @@ public sealed class EcbEconomicIndicatorProvider : IEconomicIndicatorProvider
         try
         {
             using var response = await _httpClient.GetAsync(relativePath, cancellationToken);
-            if (response.StatusCode == HttpStatusCode.NotFound)
+            if (response.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.NoContent)
             {
                 sw.Stop();
                 _telemetry.RecordProviderCall(ProviderSlug, "empty", sw.Elapsed.TotalMilliseconds);
@@ -71,8 +71,15 @@ public sealed class EcbEconomicIndicatorProvider : IEconomicIndicatorProvider
                 throw new ExternalProviderException(ProviderDisplayName, ExternalProviderErrorCode.UpstreamUnavailable, $"ECB Data API returned HTTP {(int)response.StatusCode}.", (int)response.StatusCode);
             }
 
-            await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
-            using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
+            var payload = await response.Content.ReadAsStringAsync(cancellationToken);
+            if (string.IsNullOrWhiteSpace(payload))
+            {
+                sw.Stop();
+                _telemetry.RecordProviderCall(ProviderSlug, "empty", sw.Elapsed.TotalMilliseconds);
+                return [];
+            }
+
+            using var doc = JsonDocument.Parse(payload);
 
             var dataSets = doc.RootElement.GetProperty("dataSets");
             var structure = doc.RootElement.GetProperty("structure");
