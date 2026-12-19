@@ -7,6 +7,7 @@ using Aurora.Domain.ValueObjects;
 using Aurora.Infrastructure.Caching;
 using Aurora.Infrastructure.Observability;
 using Aurora.Infrastructure.Providers;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
@@ -291,6 +292,41 @@ public sealed class ProviderAndCacheTests
 
         await Task.WhenAll(workers);
         Assert.Equal(0, cache.ActiveSingleFlightKeyCount);
+    }
+
+    [Fact]
+    public async Task RedisFinancialCache_UsesL1MemoryCacheAndInvalidatesOnRemove()
+    {
+        using var memory = new MemoryCache(new MemoryCacheOptions { SizeLimit = 32 });
+        var telemetry = new CapturingTelemetry();
+        var cache = new RedisFinancialCache(telemetry, NullLogger<RedisFinancialCache>.Instance, redis: null, memoryCache: memory);
+
+        var factoryCalls = 0;
+        var first = await cache.GetOrCreateAsync("aurora:v1:fx:latest:USD:BRL", TimeSpan.FromMinutes(5), _ =>
+        {
+            factoryCalls++;
+            return Task.FromResult("snapshot-1");
+        }, CancellationToken.None);
+
+        var second = await cache.GetOrCreateAsync("aurora:v1:fx:latest:USD:BRL", TimeSpan.FromMinutes(5), _ =>
+        {
+            factoryCalls++;
+            return Task.FromResult("snapshot-2");
+        }, CancellationToken.None);
+
+        Assert.Equal("snapshot-1", first);
+        Assert.Equal("snapshot-1", second);
+        Assert.Equal(1, factoryCalls);
+
+        await cache.RemoveAsync("aurora:v1:fx:latest:USD:BRL", CancellationToken.None);
+        var third = await cache.GetOrCreateAsync("aurora:v1:fx:latest:USD:BRL", TimeSpan.FromMinutes(5), _ =>
+        {
+            factoryCalls++;
+            return Task.FromResult("snapshot-3");
+        }, CancellationToken.None);
+
+        Assert.Equal("snapshot-3", third);
+        Assert.Equal(2, factoryCalls);
     }
 
     [Fact]

@@ -4,7 +4,7 @@
 
 Plataforma **full stack pública de inteligência financeira, macroeconomia, câmbio, commodities, mercados e simuladores decimais**, desenvolvida com **React 19, TypeScript 5, Vite 8, Tailwind CSS 4, Three.js / Globe.gl, TradingView Lightweight Charts, ASP.NET Core 10 LTS (Monólito Modular), Entity Framework Core 10, PostgreSQL 17, Redis 7.4 e Docker Compose**.
 
-> **Status operacional:** a versão estável **v3.0.0** na branch `main` ([`v3.0.0`](https://github.com/felipe-frc/meridian/releases/tag/v3.0.0)) consolida a identidade **Meridian**, o observatório 3D global (**Meridian Earth**), 22 provedores catalogados com governança de licenciamento, hardening HTTP/CSP e controles de privacidade LGPD. A plataforma está publicada em produção com custo recorrente **R$ 0,00** (front-end na **Vercel**, API `.NET 10` no **Azure App Service Linux F1** em Brazil South, **Neon PostgreSQL 18** Free e **Upstash Redis** Free TLS em São Paulo); a stack local também permanece operacional via **Docker Compose**.
+> **Status operacional:** a última release estável publicada é a **v3.1.0** ([`v3.1.0`](https://github.com/felipe-frc/meridian/releases/tag/v3.1.0)), consolidando a identidade **Meridian**, o observatório 3D global (**Meridian Earth**), 22 provedores catalogados com governança de licenciamento, hardening HTTP/CSP e controles de privacidade LGPD. A plataforma está publicada em produção com custo recorrente **R$ 0,00** (front-end na **Vercel**, API `.NET 10` no **Azure App Service Linux F1** em Brazil South, **Neon PostgreSQL 18** Free e **Upstash Redis** Free TLS em São Paulo); a stack local também permanece operacional via **Docker Compose**.
 
 📂 [Repositório](https://github.com/felipe-frc/meridian) • 🌐 [Front-end publicado](https://meridian-gfi.vercel.app/) • 🧪 [GitHub Actions](https://github.com/felipe-frc/meridian/actions) • 📦 [Releases](https://github.com/felipe-frc/meridian/releases)
 
@@ -264,23 +264,22 @@ meridian/
 
 ## ✅ Qualidade e testes
 
-### 📊 Última medição consolidada (`18/12/2026`)
+### 📊 Última medição consolidada (`Engineering Excellence 3.2.0`)
 
-Resultados verificados na branch `feat/design-production`, reportados individualmente por suíte:
+Resultados verificados na branch `feat/engineering-excellence` (detalhes completos e limitações em [`docs/architecture/engineering-excellence-baseline.md`](docs/architecture/engineering-excellence-baseline.md)):
 
 | Suíte | Comando verificado | Aprovados | Reprovados | Ignorados | Escopo e observações |
 | :--- | :--- | ---: | ---: | ---: | :--- |
-| **Vitest (Front-end)** | `npx vitest run --maxWorkers=2 --testTimeout=15000` | **163** | **0** | **0** | 36 arquivos: componentes, calculadoras, câmbio, observatório 3D, `platformApi`, LGPD/consentimento e GA4 *(162/163 na rodada inicial + 11/11 após ajuste do fallback de `ConsentContext`)* |
-| **Backend UnitTests (Release)** | `dotnet test backend/tests/Aurora.UnitTests/Aurora.UnitTests.csproj -c Release --no-build` | **82** | **0** | **0** | Engine decimal, parsers de provedores, cache, governança e resiliência |
+| **Vitest (Front-end)** | `npx vitest run --coverage --maxWorkers=2` | **172** | **0** | **0** | 38 arquivos; cobertura `All files`: `84,37%` stmts, `71,63%` branch, `78,05%` funcs, `87,36%` lines |
+| **Backend UnitTests (Release)** | `dotnet test backend/tests/Aurora.UnitTests/Aurora.UnitTests.csproj -c Release --no-build` | **99** | **0** | **0** | Coverlet isolado: `27,19%` linhas / `39,66%` branches (`Application` `56,36%`, `Domain` `79,39%`, `Infrastructure` `18,31%`) |
 | **Backend ArchitectureTests** | `dotnet test backend/tests/Aurora.ArchitectureTests/Aurora.ArchitectureTests.csproj -c Release --no-build` | **3** | **0** | **0** | Fronteiras do monólito modular (`NetArchTest.Rules`) |
-| **Playwright E2E Determinístico** | `npx playwright test --workers=2 --reporter=list` | **7** | **0** | **22** | Navegação completa incluindo `/sources`, `/privacy`, `/terms`, tema, idioma e conversão mockada. Os 22 specs pulados exigem `PLAYWRIGHT_BASE_URL` (suítes live/observatory/fx-studio/design-system) |
-| **Homologação Live (Playwright Headless)** | Script temporário contra `http://localhost:3000` + `http://localhost:8080` | **6** | **0** | **0** | PIB EUA (99,6% largura, 20 trimestres, sticky), Brent (515/515 exato), IPCA (`R$ 1.000` → `R$ 1.093,02`), CSV `meridian-*`, proveniência `pt-BR`/`en-US` e 0 erros de console |
-| **Lint, Type-check & Builds** | `npm run lint`, `npm run type-check`, `npm run build`, `docker compose build frontend` | **4/4** | **0** | **0** | 0 erros/warnings ESLint e TypeScript; Vite 2.263 módulos; imagem Docker `aurora-fx-frontend` compilada |
-| **Varredura de Segredos** | `gitleaks detect --source . --no-banner` | **141 commits** | **0** | **0** | Zero vazamentos de segredos detectados no histórico escaneado |
+| **Playwright E2E Determinístico** | `npx playwright test --workers=2 --reporter=list` | **7** | **0** | **22** | Navegação completa incluindo `/sources`, `/privacy`, `/terms`, tema, idioma e conversão mockada. Os 22 specs pulados exigem `PLAYWRIGHT_BASE_URL` |
+| **Lint, Type-check, Audit & Builds** | `npm run lint`, `npm run type-check`, `npm audit`, `npm run build`, `dotnet build -c Release` | **5/5** | **0** | **0** | `0` erros ESLint/TS/Roslyn `latest-recommended`; `0` vulnerabilidades npm e NuGet |
+| **Varredura de Segredos** | `gitleaks detect --source . --no-banner` | **174 commits** | **0** | **0** | Zero vazamentos de segredos detectados no histórico escaneado |
 
-### ⚡ Baseline de desempenho (`k6`, laboratório local)
+### ⚡ Desempenho (`EXPLAIN ANALYZE` & `k6`, laboratório local)
 
-No ensaio documentado em [`docs/architecture/performance-baseline.md`](docs/architecture/performance-baseline.md) (`SCENARIO=full`, `2→25→50→75→10 VUs`, `115 s`, isolamento de chamadas externas): throughput de **`1.292,06 req/s`**, latência **`p50 = 3,17 ms`**, **`p95 = 13,04 ms`**, **`p99 = 20,23 ms`**, **`0`** HTTP `5xx` e **`0`** `429` inesperados, além de rate limiting distribuído em Redis validado entre `api-1` e `api-2` (`60` HTTP `200` + `20` HTTP `429`).
+No ciclo documentado em [`docs/architecture/performance-baseline.md`](docs/architecture/performance-baseline.md) §9: o índice composto `ix_exchange_rates_base_ref_ingested_desc` reduziu a consulta de taxas recentes de `1.088,811 ms` (`Seq Scan`) para **`1,477 ms`** (`Index Scan`, **`737×`**); o cache multinível **L1 (`IMemoryCache`, `30 s`) + L2 (Redis)** sustentou **`9.165,87 req/s`** no cenário `stress` aquecido (`100 VUs`, `137.564` `HTTP 200`, `0` `429`, `0` `5xx`, `p95 = 25,46 ms`, `p99 = 44,43 ms`).
 
 > Testes de integração `.NET` (`Aurora.IntegrationTests` com PostgreSQL + Redis via Testcontainers) e auditoria online NuGet executam no workflow remoto [`backend-ci.yml`](.github/workflows/backend-ci.yml).
 
@@ -292,7 +291,7 @@ No ensaio documentado em [`docs/architecture/performance-baseline.md`](docs/arch
 - **Security Headers & CSP:** `Content-Security-Policy` (`frame-ancestors 'none'`, `object-src 'none'`, `base-uri 'self'`), `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin` e `Permissions-Policy` configurados em `frontend/nginx.conf` (`server_tokens off`), `vercel.json` (com `Strict-Transport-Security` em HTTPS) e `MiddlewareAndProblemDetails.cs`.
 - **Proteção de API e infraestrutura:** Kestrel sem header `Server` e limite de corpo de `64 KB`; PostgreSQL e Redis isolados na rede interna `aurora_internal` (sem exposição ao host ou front-end); Redis efêmero (`--save "" --appendonly no`); CORS restrito; queries EF Core parametrizadas; `ProblemDetails` RFC 9457 sem vazamento de stack traces; `LogSanitizer` contra *log forging* e exclusão de traces nos hosts `api.eia.gov` e `apps.bea.gov`.
 - **Exportação segura:** geração de CSV em `csvExport.ts` com neutralização de *formula injection* (`=`, `+`, `-`, `@`).
-- **Automação de segurança:** `Gitleaks`, `CodeQL` (JS/TS e C#), `npm audit --audit-level=high`, auditoria NuGet transitiva e Dependabot configurados em `.github/workflows/`. Na última verificação de `npm ci` no build Docker, foi reportada **1 vulnerabilidade moderada transitiva** (`0` altas, `0` críticas).
+- **Automação de segurança:** `Gitleaks`, `CodeQL` (JS/TS e C#), `Trivy` (vulnerabilidades, misconfig e segredos), geração de **SBOM CycloneDX** (front-end e back-end), `Dependency Review`, `npm audit --audit-level=high`, auditoria NuGet transitiva e Dependabot configurados em `.github/workflows/`. Última auditoria local: **`0` vulnerabilidades** no `npm` e **`0` vulnerabilidades** no NuGet. Modelagem STRIDE completa em [`docs/security/threat-model.md`](docs/security/threat-model.md).
 
 > **Infraestrutura pública concluída e pendências remanescentes:** HTTPS/TLS, `VITE_SITE_URL`, `VITE_PLATFORM_API_URL`, URLs absolutas de `sitemap.xml` / `robots.txt`, `ForwardedHeaders`, CORS restrito e deployment OIDC já estão ativos para `meridian-gfi.vercel.app` e `meridian-gfi-api.azurewebsites.net`. Permanecem pendentes apenas para eventual domínio próprio futuro: registros DNS (`MX`, `SPF`, `DKIM`, `DMARC`) e identificação definitiva do controlador/DPO na página `/privacy`.
 
@@ -310,9 +309,10 @@ No ensaio documentado em [`docs/architecture/performance-baseline.md`](docs/arch
 ## 🔁 CI/CD e infraestrutura
 
 - **[`frontend-ci.yml`](.github/workflows/frontend-ci.yml):** executa `npm ci`, `lint`, `type-check`, `test:coverage`, `build` e `playwright test` (Chromium) em Node.js 24.
-- **[`backend-ci.yml`](.github/workflows/backend-ci.yml):** executa `dotnet restore`, build `Release`, suíte completa (unitários, arquitetura e integração via Testcontainers PostgreSQL/Redis), auditoria de vulnerabilidades NuGet e validação `docker compose config` + build das imagens `api` e `frontend`.
+- **[`backend-ci.yml`](.github/workflows/backend-ci.yml):** executa `dotnet restore`, build `Release`, suíte completa com coleta Coverlet (`XPlat Code Coverage`), auditoria NuGet, validação `docker compose config` + build das imagens `api`/`frontend` e validação IaC **`az bicep build` / `build-params`**.
 - **[`backend-deploy.yml`](.github/workflows/backend-deploy.yml):** publica o back-end no Azure App Service (`meridian-gfi-api`) via autenticação **GitHub OIDC** somente após aprovação de `backend-ci.yml` em `main` (com `workflow_dispatch` para rollback/redeploy e validação pós-deploy de `/health/live` e `/health/ready`).
-- **[`security.yml`](.github/workflows/security.yml):** executa varredura `Gitleaks`, `npm audit --audit-level=high` e análise estática `CodeQL` (JavaScript/TypeScript e C#).
+- **[`security.yml`](.github/workflows/security.yml):** executa varredura `Gitleaks`, `npm audit --audit-level=high`, `Dependency Review` em PRs, `Trivy` + geração de **SBOM CycloneDX** e análise estática `CodeQL` (JavaScript/TypeScript e C#), com Actions fixadas por commit SHA.
+- **Infraestrutura como Código (IaC):** [`infra/azure/main.bicep`](infra/azure/README.md) versiona os recursos gratuitos Azure (`meridian-plan` F1, `meridian-gfi-api`, `meridian-github-oidc` e RBAC restrito) sem sobrescrever segredos de App Settings. Runbooks e Disaster Recovery em [`docs/operations/runbooks-and-dr.md`](docs/operations/runbooks-and-dr.md).
 - **Empacotamento Docker & Vercel:** `compose.yaml` orquestra `postgres`, `redis`, `migrator` (execução única), `api` e `frontend` compartilhando o catálogo canônico `world-countries.json` via `.dockerignore` restritivo na raiz. `vercel.json` configura build e headers de produção para o front-end estático.
 
 ---
@@ -410,7 +410,6 @@ npm run dev
 - Avaliação de upgrade para plano com *Always On* caso a plataforma passe a exigir SLA contínuo sem cold start.
 - Revisão manual assistiva completa com leitores de tela (NVDA/VoiceOver) e benchmark dedicado de FPS do Meridian Earth em dispositivos móveis de entrada.
 - Avaliação de feed comercial de criptoativos caso a plataforma passe a operar com finalidade comercial (substituindo a camada `CC BY-NC 4.0` da Coin Metrics Community).
-- Correção da 1 vulnerabilidade moderada transitiva reportada pelo `npm` quando houver atualização compatível sem quebra de versão.
 
 ---
 
@@ -421,7 +420,7 @@ npm run dev
 - **TradingView e CFDs:** widgets oficiais são *display-only*; referências `FOREXCOM:SPX500`, `NSXUSD`, `DJI` e `UKXGBP` são CFDs indicativos, distintos de índices oficiais de bolsa.
 - **Licença não comercial de cripto:** a **Coin Metrics Community API** opera sob **CC BY-NC 4.0** (uso público educacional não comercial).
 - **Provedores restritos:** `CoinGecko Demo`, `brapi.dev`, `Alpha Vantage` e feeds proprietários de bolsa permanecem bloqueados (`LicenseRestricted`).
-- **Documentação complementar:** [`SECURITY.md`](SECURITY.md), [`CONTRIBUTING.md`](CONTRIBUTING.md), [`docs/architecture/overview.md`](docs/architecture/overview.md), [`docs/architecture/cloud-production.md`](docs/architecture/cloud-production.md), [`docs/architecture/api-contracts.md`](docs/architecture/api-contracts.md), [`docs/architecture/data-providers.md`](docs/architecture/data-providers.md), [`docs/architecture/financial-validation-matrix.md`](docs/architecture/financial-validation-matrix.md), [`docs/architecture/performance-baseline.md`](docs/architecture/performance-baseline.md) e [`docs/adr/`](docs/adr/).
+- **Documentação complementar:** [`SECURITY.md`](SECURITY.md), [`CONTRIBUTING.md`](CONTRIBUTING.md), [`docs/architecture/overview.md`](docs/architecture/overview.md), [`docs/architecture/cloud-production.md`](docs/architecture/cloud-production.md), [`docs/architecture/engineering-excellence-baseline.md`](docs/architecture/engineering-excellence-baseline.md), [`docs/architecture/api-contracts.md`](docs/architecture/api-contracts.md), [`docs/architecture/data-providers.md`](docs/architecture/data-providers.md), [`docs/architecture/financial-validation-matrix.md`](docs/architecture/financial-validation-matrix.md), [`docs/architecture/performance-baseline.md`](docs/architecture/performance-baseline.md), [`docs/security/threat-model.md`](docs/security/threat-model.md), [`docs/operations/runbooks-and-dr.md`](docs/operations/runbooks-and-dr.md), [`infra/azure/README.md`](infra/azure/README.md) e [`docs/adr/`](docs/adr/).
 
 ---
 

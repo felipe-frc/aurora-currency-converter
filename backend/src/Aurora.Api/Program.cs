@@ -8,6 +8,7 @@ using Aurora.Application.Abstractions;
 using Aurora.Application.EconomicIndicators;
 using Aurora.Application.ExchangeRates;
 using Aurora.Domain.Common;
+using Aurora.Domain.MarketData;
 using Aurora.Infrastructure;
 using Aurora.Infrastructure.Configuration;
 using Aurora.Infrastructure.Observability;
@@ -16,6 +17,7 @@ using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.ResponseCompression;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Resources;
 using OpenTelemetry.Trace;
@@ -132,7 +134,7 @@ builder.Services.AddRateLimiter(options =>
 });
 
 builder.Services.AddOpenTelemetry()
-    .ConfigureResource(r => r.AddService("Aurora.Api", serviceVersion: "3.0.0-beta.2"))
+    .ConfigureResource(r => r.AddService("Aurora.Api", serviceVersion: "3.2.0"))
     .WithTracing(tracing => tracing
         .AddAspNetCoreInstrumentation()
         .AddSource("Npgsql")
@@ -262,12 +264,49 @@ app.MapGet("/health/ready", async (
     var canConnectDb = await db.Database.CanConnectAsync(ct);
     if (!canConnectDb)
     {
-        return Results.Json(new { status = "Unhealthy", database = "Unreachable" }, statusCode: StatusCodes.Status503ServiceUnavailable);
+        return Results.Json(new { status = "Unhealthy", database = "Unreachable", version = "3.2.0" }, statusCode: StatusCodes.Status503ServiceUnavailable);
     }
 
     var mux = services.GetService<IConnectionMultiplexer>();
     var cacheState = mux is { IsConnected: true } ? "Connected" : "Degraded";
-    return Results.Ok(new { status = "Healthy", database = "Ready", cache = cacheState });
+    var l1CacheState = services.GetService<IMemoryCache>() is not null ? "Active" : "Disabled";
+
+    var allProviders = services.GetService<IProviderGovernanceRegistry>()?.GetAllProviders() ?? [];
+    var restricted = 0;
+    var degraded = 0;
+    var operational = 0;
+    foreach (var provider in allProviders)
+    {
+        if (provider.OperationalState is ProviderOperationalState.LicenseRestricted or ProviderOperationalState.CredentialRequired)
+        {
+            restricted++;
+        }
+        else if (provider.OperationalState == ProviderOperationalState.Degraded ||
+                 provider.HealthStatus is ProviderHealthStatus.TemporarilyUnavailable or ProviderHealthStatus.RateLimitReached or ProviderHealthStatus.StaleData)
+        {
+            degraded++;
+        }
+        else
+        {
+            operational++;
+        }
+    }
+
+    return Results.Ok(new
+    {
+        status = "Healthy",
+        version = "3.2.0",
+        database = "Ready",
+        cache = cacheState,
+        l1Cache = l1CacheState,
+        providers = new
+        {
+            total = allProviders.Count,
+            operational,
+            degraded,
+            restricted,
+        },
+    });
 }).ExcludeFromDescription();
 
 var v1 = app.MapGroup("/api/v1")
