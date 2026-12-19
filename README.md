@@ -6,7 +6,7 @@ Plataforma **full stack pública de inteligência financeira, macroeconomia, câ
 
 > **Status operacional:** a versão estável **v3.0.0** na branch `main` ([`v3.0.0`](https://github.com/felipe-frc/meridian/releases/tag/v3.0.0)) consolida a identidade **Meridian**, o observatório 3D global (**Meridian Earth**), 22 provedores catalogados com governança de licenciamento, hardening HTTP/CSP e controles de privacidade LGPD. O front-end possui implantação demonstrativa na **Vercel**; a stack completa (`.NET 10 + PostgreSQL 17 + Redis 7.4 + Nginx`) é executada localmente via **Docker Compose** e validada em CI com **Testcontainers**, sem provisionamento de backend pago em nuvem.
 
-📂 [Repositório](https://github.com/felipe-frc/meridian) • 🌐 [Front-end publicado](https://aurora-currency-converter.vercel.app/) • 🧪 [GitHub Actions](https://github.com/felipe-frc/meridian/actions) • 📦 [Releases](https://github.com/felipe-frc/meridian/releases)
+📂 [Repositório](https://github.com/felipe-frc/meridian) • 🌐 [Front-end publicado](https://meridian-gfi.vercel.app/) • 🧪 [GitHub Actions](https://github.com/felipe-frc/meridian/actions) • 📦 [Releases](https://github.com/felipe-frc/meridian/releases)
 
 [![CI (Front-end)](https://github.com/felipe-frc/meridian/actions/workflows/frontend-ci.yml/badge.svg)](https://github.com/felipe-frc/meridian/actions/workflows/frontend-ci.yml)
 [![CI (Back-end & Containers)](https://github.com/felipe-frc/meridian/actions/workflows/backend-ci.yml/badge.svg)](https://github.com/felipe-frc/meridian/actions/workflows/backend-ci.yml)
@@ -26,7 +26,7 @@ Plataforma **full stack pública de inteligência financeira, macroeconomia, câ
 
 ## 🌐 Aplicação publicada
 
-- **Front-end demonstrativo (Vercel):** [aurora-currency-converter.vercel.app](https://aurora-currency-converter.vercel.app/) *(reflete a branch publicada no repositório)*
+- **Front-end demonstrativo (Vercel):** [meridian-gfi.vercel.app](https://meridian-gfi.vercel.app/) *(reflete a branch publicada no repositório)*
 - **Stack full stack local (Docker Compose):**
   - Front-end (Nginx): `http://localhost:3000`
   - API (`.NET 10`): `http://localhost:8080` (`/health/live`, `/health/ready`, `/api/v1/*`)
