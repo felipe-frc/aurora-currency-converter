@@ -162,8 +162,8 @@ export default function PrivacyPage() {
         </h2>
         <p>
           {isPt
-            ? "Projeto mantido publicamente no repositório oficial do mantenedor (GitHub: felipe-frc/aurora-currency-converter). Para operação em produção pública sob domínio próprio, os dados definitivos do controlador, encarregado pelo tratamento de dados pessoais (DPO) e endereço de e-mail institucional de privacidade deverão ser publicados pelo proprietário antes do lançamento definitivo."
-            : "Publicly maintained via the official repository (GitHub: felipe-frc/aurora-currency-converter). For public production operation under a custom domain, definitive data controller identification, Data Protection Officer (DPO) details, and a dedicated privacy contact e-mail must be published by the project owner prior to public launch."}
+            ? "Projeto mantido publicamente no repositório oficial do mantenedor (GitHub: felipe-frc/meridian). Para operação em produção pública sob domínio próprio, os dados definitivos do controlador, encarregado pelo tratamento de dados pessoais (DPO) e endereço de e-mail institucional de privacidade deverão ser publicados pelo proprietário antes do lançamento definitivo."
+            : "Publicly maintained via the official repository (GitHub: felipe-frc/meridian). For public production operation under a custom domain, definitive data controller identification, Data Protection Officer (DPO) details, and a dedicated privacy contact e-mail must be published by the project owner prior to public launch."}
         </p>
       </section>
     </div>

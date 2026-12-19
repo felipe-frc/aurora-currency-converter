@@ -292,7 +292,7 @@ public static class DependencyInjection
         }
         else
         {
-            client.DefaultRequestHeaders.UserAgent.ParseAdd("AuroraFX/3.0 (+https://github.com/felipe-frc/aurora-currency-converter)");
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("Meridian/3.0 (+https://github.com/felipe-frc/meridian)");
         }
 
         if (clientName is not ("world-bank-pink-sheet" or "cvm-open-data" or "international-calendar"))

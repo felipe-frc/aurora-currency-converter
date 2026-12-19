@@ -1,18 +1,18 @@
 {
-  "name": "aurora-currency-converter",
-  "version": "3.0.0-beta.2",
+  "name": "meridian",
+  "version": "3.0.0",
   "description": "Meridian — Global Financial Intelligence: plataforma full stack de inteligência financeira, macroeconomia, câmbio, commodities e simuladores decimais",
   "author": "Marcos Felipe França",
   "license": "MIT",
   "private": true,
   "type": "module",
-  "homepage": "https://github.com/felipe-frc/aurora-currency-converter",
+  "homepage": "https://github.com/felipe-frc/meridian",
   "repository": {
     "type": "git",
-    "url": "https://github.com/felipe-frc/aurora-currency-converter.git"
+    "url": "https://github.com/felipe-frc/meridian.git"
   },
   "bugs": {
-    "url": "https://github.com/felipe-frc/aurora-currency-converter/issues"
+    "url": "https://github.com/felipe-frc/meridian/issues"
   },
   "keywords": [
     "currency",
