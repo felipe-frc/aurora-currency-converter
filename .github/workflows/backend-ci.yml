@@ -41,7 +41,7 @@ jobs:
         run: dotnet build backend/AuroraFx.sln --no-restore --configuration Release
 
       - name: Run unit, architecture, and integration tests (PostgreSQL + Redis Testcontainers)
-        run: dotnet test backend/AuroraFx.sln --no-build --configuration Release --verbosity normal
+        run: dotnet test backend/AuroraFx.sln --no-build --configuration Release --verbosity normal --collect:"XPlat Code Coverage" --results-directory coverage
 
       - name: Audit NuGet dependencies for vulnerabilities
         run: |
