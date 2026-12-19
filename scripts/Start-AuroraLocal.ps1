@@ -75,18 +75,26 @@ try {
         }
     }
 
-    # Verify TCP password authentication against existing PostgreSQL container bridge IP without exposing password in CLI args
+    # Verify TCP password authentication only when the existing PostgreSQL container is already running and ready.
+    $pgRunning = docker inspect aurora-fx-postgres-1 --format "{{.State.Running}}" 2>$null
     $pgIp = docker inspect aurora-fx-postgres-1 --format "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}" 2>$null
-    if ($pgIp) {
-        $env:PGPASSWORD = $env:AURORA_DB_PASSWORD
-        try {
-            $authCheck = docker exec -e PGPASSWORD aurora-fx-postgres-1 psql -h $pgIp -U aurora -d aurora_fx -tAc "SELECT 1;" 2>$null
-        } finally {
-            Remove-Item "Env:PGPASSWORD" -ErrorAction SilentlyContinue
+    if ($pgRunning -eq "true" -and -not [string]::IsNullOrWhiteSpace($pgIp)) {
+        docker exec aurora-fx-postgres-1 pg_isready -U aurora -d aurora_fx *> $null
+        if ($LASTEXITCODE -eq 0) {
+            $env:PGPASSWORD = $env:AURORA_DB_PASSWORD
+            try {
+                $authCheck = docker exec -e PGPASSWORD aurora-fx-postgres-1 psql -h $pgIp -U aurora -d aurora_fx -tAc "SELECT 1;" 2>$null
+            } finally {
+                Remove-Item "Env:PGPASSWORD" -ErrorAction SilentlyContinue
+            }
+            if (-not $authCheck -or $authCheck.Trim() -ne "1") {
+                throw "PostgreSQL TCP authentication failed for user 'aurora' against existing volume aurora_postgres_data. Ensure Postgres.xml DPAPI secret matches the initialized volume."
+            }
+        } else {
+            Write-Host "PostgreSQL container is running but not ready yet; skipping pre-start TCP auth check." -ForegroundColor Yellow
         }
-        if (-not $authCheck -or $authCheck.Trim() -ne "1") {
-            throw "PostgreSQL TCP authentication failed for user 'aurora' against existing volume aurora_postgres_data. Ensure Postgres.xml DPAPI secret matches the initialized volume."
-        }
+    } else {
+        Write-Host "PostgreSQL container is not currently running; skipping pre-start TCP auth check." -ForegroundColor Yellow
     }
 
     $cg = Read-ValidatedDpapiSecret "CoinGecko"
